@@ -1,39 +1,47 @@
-# JC Clash
+# JCGo
 
-精简版 Clash 客户端，基于开源 mihomo 核心。
+A minimal Clash client built on the open-source [mihomo](https://github.com/MetaCubeX/mihomo) core (formerly JC Clash).
 
-主界面只有三件事：订阅、选节点、开关。其他功能都在第二屏，不把主界面搞臃肿。
+The home screen has only three things: subscriptions, node selection, and the power switch. Everything else lives on the second screen, so the main screen stays uncluttered.
 
-## 下载
+Current version: **v2.3.7** — Android and Windows are updated and released in sync.
 
-- 安卓：[Releases](../../releases) 里下载 `jc-clash-release.apk`（约 20MB）
+## Download
 
-## 功能（v2.1）
+- **Android**: download `jc-clash-release.apk` (about 20 MB) from [Releases](https://github.com/chendiedie95/jc-clash/releases)
+- **Windows**: download `JCClash.exe` (about 20 MB, UPX build; the uncompressed build is on the release page too) from [Releases](https://github.com/chendiedie95/jc-clash/releases) — just double-click, no installation needed
+- **Mirrors**: APK mirror via jsDelivr ([jc-clash-release.apk](https://cdn.jsdelivr.net/gh/chendiedie95/jc-clash-releases@master/jc-clash-release.apk), source: [jc-clash-releases](https://github.com/chendiedie95/jc-clash-releases)); software mirror at [jian.loc.cc/software](https://jian.loc.cc/software/)
+- A Cloudflare R2 mirror for Windows downloads is in progress (not live yet).
 
-- **订阅**：粘贴订阅链接导入，支持 Clash YAML 与 vless / vmess / ss / trojan / hy2 / tuic 等链接格式；自动更新（6 / 12 / 24 小时 + 启动时更新）；多订阅并存
-- **节点**：延迟测试、自动选择（最快）、按地区筛选、按延迟排序、收藏置顶、真活检测（真走代理拉数据，假活节点标出来）
-- **开关**：圆形大开关；模式切换：规则 / 全局 / 直连
-- **分流规则**：国内直连、国外走代理、广告拦截、兜底走代理
-- **流量**：实时速度、今日 / 本月用量、流量提醒、90 天历史（只存本机）
-- **出口信息**：当前出口节点、出口 IP 的国家 / 运营商（IP 默认只显示部分）
-- **诊断**：一键诊断（连通性、流媒体、下载测速）、本机连接记录
-- **TUN 模式**：虚拟网卡，接管全部流量；断网保护
-- **防后门监控**：核心哈希验真、自身联网白名单、流量分开算、订阅只走 HTTPS
-- **方便**：定时开关、深色模式、通知栏快捷开关、桌面小部件、剪贴板识别订阅、扫码导入、开机自启、核心自动更新
+## Features (v2.3.7)
 
-## 安装
+- **Subscriptions**: paste a subscription link to import; supports Clash YAML and `vless` / `vmess` / `ss` / `trojan` / `hy2` / `tuic` / `socks5` / `http` / `anytls` / `trusttunnel` links, plus `sub://` links; auto-refresh (every 6 / 12 / 24 hours, and on launch); multiple subscriptions; import by scanning a QR code or from the clipboard
+- **Nodes**: latency tests (TCP first, then CONNECT through the proxy, ICMP optional), auto-select (fastest node), favorites pinned to the top, filter by region, sort by latency, live availability checks (real traffic through the node — dead or jittery nodes are flagged), 7-day stability records
+- **Switch**: big round power switch; modes: rule / global / direct
+- **Routing rules**: domestic sites direct, overseas via proxy, ads blocked, everything else via proxy; per-app routing; custom rules
+- **Traffic**: live up/down speed, today / this month usage, traffic alerts, 90-day history (stored on-device only)
+- **Exit info**: current exit node, exit IP country and carrier (IP shown partially masked)
+- **Diagnostics**: one-tap diagnostics (connectivity, streaming, download speed), local connection log
+- **TUN mode**: virtual adapter takes over all traffic; kill-switch protection
+- **Anti-tamper checks**: core hash verification, own-network allowlist, proxy traffic and the app's own traffic counted separately, subscriptions over HTTPS only
+- **Convenience**: scheduled on/off, dark mode, notification-bar quick toggle, home-screen widget (Android), tray menu (Windows), auto-start, in-app core updates
+- **Languages**: Chinese, English, Japanese, and Spanish; follows the system language by default, or pick one in Settings (remembered)
+- **In-app updates**: checks on launch; on Android, downloads try jsDelivr first, then jian.loc.cc, then GitHub; on Windows, they try GitHub Pages first, then the GitHub release page, then Vercel; either way it falls back to the next source if any step fails; the update is verified (signature on Android, SHA-256 on Windows) before installing, and never installs silently — it always asks first
 
-1. 下载 APK 安装（与 v2 同包名同签名，可直接覆盖升级）
-2. 首次启动会弹系统 VPN 授权框，点允许
-3. 粘贴订阅链接，选节点，点开关
+## Install
 
-## 隐私
+1. **Android**: download the APK and install it (same package name and signing key since v2.1, so it upgrades in place). The first launch shows the system VPN permission prompt — tap Allow.
+2. **Windows**: download `JCClash.exe` and double-click it. Normal proxy mode needs no admin rights; turning on TUN mode asks for admin rights once (UAC).
+3. Paste a subscription link, pick a node, tap the switch.
 
-- 所有数据只存在本机，不上传
-- 代理流量与软件自身流量分开算
-- 防后门监控是证明软件干净的（校验核心、只允许白名单联网），不是监视别人；连接记录只看本机自己的
+## Privacy
 
-## 技术
+- All data stays on your device; nothing is uploaded.
+- Proxy traffic and the app's own traffic are counted separately.
+- The anti-tamper checks prove the app itself is clean (core verification, network allowlist) — they do not monitor anyone else; the connection log only shows this device's own connections.
 
-- 核心：mihomo v1.19.35
-- 语言：Kotlin
+## Tech
+
+- Core: mihomo v1.19.35
+- Android: Kotlin; Windows: Go
+- Package name (Android): `com.jcclash`; executable (Windows): `JCClash.exe`

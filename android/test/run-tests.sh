@@ -69,6 +69,8 @@ PURE_BASES="
   app/src/com/jcclash/McpServer
   app/src/com/jcclash/SmartGroups
   app/src/com/jcclash/ConnRuleBuilder
+  app/src/com/jcclash/UserRules
+  app/src/com/jcclash/RuleSetSubs
   app/src/com/jcclash/SubQr
   app/src/com/jcclash/BandwidthTest
   app/src/com/jcclash/TrafficThreshold
@@ -139,6 +141,7 @@ PURE_BASES="
   test/ProtocolFilterTest
   test/SubDisplayTest
   test/RoutingRulesTest
+  test/RulesFeatureTest
   test/ProxyLifecycleTest
   test/ToggleSoundTest
   test/AutoFailoverTest
@@ -221,6 +224,9 @@ echo "== run SubDisplayTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.SubDisplayTest
 echo "== run RoutingRulesTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.RoutingRulesTest
+echo "== run RulesFeatureTest =="
+# v2.5.0：小火箭式自建规则 + 规则集订阅（校验/迁移/顺序/导入导出/规则集解析）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.RulesFeatureTest
 echo "== run ProxyLifecycleTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.ProxyLifecycleTest
 echo "== run ToggleSoundTest =="

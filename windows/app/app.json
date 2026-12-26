@@ -13,6 +13,8 @@
   "subscriptions": null,
   "aggregated": false,
   "custom_rules": null,
+  "rule_items": null,
+  "rule_sets": null,
   "kill_switch": false,
   "traffic_quota_gb": 0,
   "traffic_alert_pct": 0,

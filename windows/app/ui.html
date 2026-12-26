@@ -330,6 +330,33 @@
   .view-switch .btn { flex: 1; }
   .leak-ok { color: var(--green); font-weight: bold; }
   .leak-bad { color: var(--red); font-weight: bold; }
+  /* v2.3.8：结构化规则行（类型标签 + 匹配值 + 策略 + 开关/上下移/删除） */
+  .rule-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--kv-border); font-size: 13px; }
+  .rule-row:last-child { border-bottom: none; }
+  .rule-row.off { opacity: .55; }
+  .rule-row .rule-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rule-row .rule-val { font-weight: bold; }
+  .rule-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; background: var(--accent-soft); color: var(--accent-text); margin-right: 6px; white-space: nowrap; }
+  .mini-btn { flex: none; padding: 4px 8px; font-size: 12px; border-radius: 8px; border: 1px solid var(--card-border); background: var(--seg-bg); color: var(--text); cursor: pointer; }
+  .mini-btn:hover { border-color: var(--accent); }
+  .mini-btn.danger { color: var(--red); }
+  .mini-btn:disabled { opacity: .4; cursor: not-allowed; }
+  /* v2.3.8 排版统一：深色残留修复（以应用深色主题为准） */
+  [data-theme="dark"] .power-circle.off { background: #2A3550; box-shadow: 0 10px 28px rgba(0,0,0,.4), 0 0 0 8px rgba(42,53,80,.35); }
+  [data-theme="dark"] .sub-dot { background: #3A4753; }
+  [data-theme="dark"] .empty-illu svg circle[fill="#E9F1FE"] { fill: #1A2338; }
+  [data-theme="dark"] .tag { border-color: rgba(255,255,255,.18); }
+  [data-theme="dark"] .sub-menu-card, [data-theme="dark"] #onboardBox { box-shadow: 0 12px 40px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.12); }
+  /* v2.3.8 排版统一：间距、字号、卡片留白、列表密度对齐 */
+  .set-card { padding: 14px 16px; }
+  .card h2 { margin-bottom: 12px; }
+  .kv { padding: 8px 0; }
+  .sub-row { padding: 9px 0; }
+  .set-title { margin: 2px 4px 10px; }
+  .muted { line-height: 1.6; }
+  .divider { margin: 22px 0 14px; }
+  .card { margin-bottom: 16px; }
+  .set-group { margin-bottom: 20px; }
 </style>
 </head>
 <body>
@@ -506,14 +533,55 @@
     </div>
     <div class="card set-card">
       <h2>🔧 自定义分流</h2>
-      <div class="row" style="gap:8px; margin-bottom:8px">
-        <select id="crKind"><option value="site">网站</option><option value="app">程序</option></select>
-        <input type="text" id="crValue" placeholder="网站填域名，如 example.com；程序填进程名，如 chrome.exe">
-        <select id="crAction"><option value="DIRECT">直连</option><option value="PROXY">走代理</option><option value="REJECT">拦截</option></select>
-        <button class="btn small" id="crAddBtn">添加</button>
+      <div class="row" style="gap:8px; margin-bottom:8px; flex-wrap:wrap">
+        <select id="ruleTypeSel" style="flex:1; min-width:130px">
+          <option value="DOMAIN-SUFFIX">域名后缀</option>
+          <option value="DOMAIN">完整域名</option>
+          <option value="DOMAIN-KEYWORD">域名关键字</option>
+          <option value="IP-CIDR">IPv4 网段</option>
+          <option value="IP-CIDR6">IPv6 网段</option>
+          <option value="GEOIP">国家/地区 IP</option>
+          <option value="GEOSITE">GEOSITE 分类</option>
+          <option value="USER-AGENT">User-Agent</option>
+          <option value="URL-REGEX">URL 正则</option>
+          <option value="PROCESS-NAME">程序</option>
+          <option value="RULE-SET">规则集</option>
+        </select>
+        <input type="text" id="ruleValue" placeholder="匹配值，如 example.com" style="flex:2; min-width:140px">
       </div>
-      <div id="crList"><div class="empty">还没有自定义规则</div></div>
-      <div class="muted" style="margin-top:8px">自定义规则优先于内置分流。程序分流只在 Windows 上生效。</div>
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <select id="ruleTargetSel" style="flex:1"><option value="DIRECT">直连</option><option value="PROXY">走代理</option><option value="REJECT">拦截</option></select>
+        <button class="btn small" id="ruleAddBtn">添加规则</button>
+      </div>
+      <div id="ruleList"><div class="empty">还没有自定义规则</div></div>
+      <div class="muted" style="margin-top:8px">规则按顺序匹配，先命中先生效；程序分流只在 Windows 上生效。改了立刻生效（核心在跑会重启一下）。</div>
+      <div class="row" style="gap:8px; margin-top:10px; flex-wrap:wrap">
+        <button class="btn gray small" id="ruleExportBtn">导出规则</button>
+        <button class="btn gray small" id="ruleCopyBtn">复制</button>
+        <button class="btn gray small" id="ruleImportToggleBtn">导入…</button>
+      </div>
+      <div id="ruleImportBox" style="display:none; margin-top:8px">
+        <textarea id="ruleImportText" rows="4" placeholder="一行一条，如 DOMAIN-SUFFIX,example.com,DIRECT；# 开头的行导入为停用"></textarea>
+        <div class="row" style="gap:8px; margin-top:8px"><button class="btn small" id="ruleImportBtn">确认导入</button><span class="muted" id="ruleImportHint"></span></div>
+      </div>
+    </div>
+    <div class="card set-card">
+      <h2>📚 规则集订阅</h2>
+      <div id="ruleSetList"><div class="empty">还没有订阅规则集</div></div>
+      <div class="row" style="gap:8px; margin-top:8px; flex-wrap:wrap">
+        <select id="rsPresetSel" style="flex:1; min-width:150px"><option value="">选个常用订阅…</option></select>
+        <button class="btn small" id="rsPresetAddBtn">添加预设</button>
+        <button class="btn gray small" id="rsUpdateAllBtn">全部更新</button>
+      </div>
+      <div class="row" style="gap:8px; margin-top:8px; flex-wrap:wrap">
+        <input type="text" id="rsName" placeholder="名字，如 ads-reject" style="flex:1; min-width:110px">
+        <select id="rsBehaviorSel"><option value="domain">域名列表</option><option value="ipcidr">IP 段列表</option><option value="classical">混合规则</option></select>
+      </div>
+      <div class="row" style="gap:8px; margin-top:8px">
+        <input type="text" id="rsUrl" placeholder="订阅地址 https://…" style="flex:1">
+        <button class="btn small" id="rsAddBtn">添加并更新</button>
+      </div>
+      <div class="muted" style="margin-top:8px">订阅是远程规则列表（RULE-SET），每天自动更新一次；更新完立即生效。上面加规则时选类型“规则集”就能引用订阅。</div>
     </div>
   </div>
 
@@ -1972,7 +2040,7 @@ $('backupImportFile').onchange = async () => {
     if (!res.ok) { alert('恢复失败：' + res.error); $('backupStatus').textContent = '恢复失败：' + res.error; return; }
     $('backupStatus').textContent = '已恢复备份，设置已更新。';
     alert('备份已恢复。');
-    loadSettings(); refreshStatus(); refreshNodes(); refreshSubs(); refreshCustomRules(); refreshAppRoutes(); refreshMitm();
+    loadSettings(); refreshStatus(); refreshNodes(); refreshSubs(); refreshRules(); refreshRuleSetPresets(); refreshAppRoutes(); refreshMitm();
   } catch(e) { alert('恢复请求失败'); }
 };
 
@@ -2106,30 +2174,95 @@ $('mitmAddBtn').onclick = async () => {
   refreshMitm();
 };
 
-async function refreshCustomRules() {
+// ---- 结构化自定义规则（v2.3.8） ----
+const ruleTypeLabel = {'DOMAIN':'完整域名','DOMAIN-SUFFIX':'域名后缀','DOMAIN-KEYWORD':'域名关键字','IP-CIDR':'IPv4 网段','IP-CIDR6':'IPv6 网段','GEOIP':'国家 IP','GEOSITE':'GEOSITE','USER-AGENT':'User-Agent','URL-REGEX':'URL 正则','PROCESS-NAME':'程序','RULE-SET':'规则集'};
+const ruleTypeHint = {'DOMAIN':'如 www.example.com（只匹配这一个域名）','DOMAIN-SUFFIX':'如 example.com（匹配它及所有子域名）','DOMAIN-KEYWORD':'如 ads（域名里含这个词就命中）','IP-CIDR':'如 203.0.113.0/24','IP-CIDR6':'如 2001:db8::/32','GEOIP':'两位国家码，如 CN、US，或 PRIVATE','GEOSITE':'分类名，如 category-ads-all、CN','USER-AGENT':'正则，如 .*Chrome.*','URL-REGEX':'正则，如 ^https?://.*\\.google\\.com/.*','PROCESS-NAME':'进程名，如 chrome.exe','RULE-SET':'已订阅的规则集名，如 ads-reject'};
+function ruleActionLabel(a) { return a === 'DIRECT' ? '直连' : a === 'PROXY' ? '走代理' : a === 'REJECT' ? '拦截' : a; }
+
+async function refreshRules() {
   try {
-    const r = await api('/api/custom-rules', null, 'GET');
-    const box = $('crList');
+    const r = await api('/api/rules', null, 'GET');
+    // 策略下拉：直连/代理/拦截 + 节点名 + 策略组（值是原名，显示加前缀）
+    const sel = $('ruleTargetSel');
+    const cur = sel.value;
+    sel.innerHTML = '';
+    [['DIRECT','直连'],['PROXY','走代理'],['REJECT','拦截']].forEach(([v, t]) => {
+      const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o);
+    });
+    (r.nodes || []).forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = '节点：' + n; sel.appendChild(o); });
+    (r.groups || []).forEach(g => { const o = document.createElement('option'); o.value = g; o.textContent = '策略组：' + g; sel.appendChild(o); });
+    if (cur) sel.value = cur;
+    const box = $('ruleList');
     box.innerHTML = '';
     const rules = r.rules || [];
-    if (!rules.length) { box.innerHTML = '<div class="empty">还没有自定义规则</div>'; return; }
+    if (!rules.length) { box.innerHTML = '<div class="empty">还没有自定义规则</div>'; }
     rules.forEach((rule, i) => {
       const row = document.createElement('div');
-      row.className = 'sub-row';
-      const left = document.createElement('span');
-      left.textContent = (rule.kind === 'app' ? '程序 ' : '网站 ') + rule.value + ' → ' + (rule.action === 'DIRECT' ? '直连' : rule.action === 'PROXY' ? '走代理' : '拦截');
-      const del = document.createElement('button');
-      del.className = 'btn gray small';
-      del.textContent = '删除';
-      del.onclick = async () => {
-        const res = await api('/api/custom-rules', {action: 'delete', index: i});
-        if (!res.ok) alert('删除失败：' + res.error);
-        refreshCustomRules(); refreshStatus();
+      row.className = 'rule-row' + (rule.enabled === false ? ' off' : '');
+      const main = document.createElement('span');
+      main.className = 'rule-main';
+      const tag = document.createElement('span');
+      tag.className = 'rule-tag';
+      tag.textContent = ruleTypeLabel[rule.type] || rule.type;
+      const val = document.createElement('span');
+      val.className = 'rule-val';
+      val.textContent = rule.value;
+      const act = document.createElement('span');
+      act.textContent = ' → ' + ruleActionLabel(rule.action);
+      main.appendChild(tag); main.appendChild(val); main.appendChild(act);
+      row.appendChild(main);
+      const mkBtn = (text, title, fn, dis) => {
+        const b = document.createElement('button');
+        b.className = 'mini-btn'; b.textContent = text; b.title = title; b.disabled = !!dis;
+        b.onclick = fn; row.appendChild(b); return b;
       };
-      row.appendChild(left);
+      // 单独开关（checkbox，用 mini 按钮样式太挤，直接用原生 checkbox）
+      const sw = document.createElement('input');
+      sw.type = 'checkbox'; sw.checked = rule.enabled !== false; sw.title = '启用/停用这条规则';
+      sw.onchange = async () => { const res = await api('/api/rules', {action: 'toggle', index: i}); if (!res.ok) { alert('切换失败：' + res.error); sw.checked = !sw.checked; } refreshRules(); refreshStatus(); };
+      row.appendChild(sw);
+      mkBtn('↑', '上移', async () => { const res = await api('/api/rules', {action: 'move', index: i, to: i - 1}); if (!res.ok) alert('移动失败：' + res.error); refreshRules(); refreshStatus(); }, i === 0);
+      mkBtn('↓', '下移', async () => { const res = await api('/api/rules', {action: 'move', index: i, to: i + 1}); if (!res.ok) alert('移动失败：' + res.error); refreshRules(); refreshStatus(); }, i === rules.length - 1);
+      const del = document.createElement('button');
+      del.className = 'mini-btn danger'; del.textContent = '删除'; del.title = '删除这条规则';
+      del.onclick = async () => { if (!confirm('删除规则 ' + (ruleTypeLabel[rule.type] || rule.type) + ' ' + rule.value + '？')) return; const res = await api('/api/rules', {action: 'delete', index: i}); if (!res.ok) alert('删除失败：' + res.error); refreshRules(); refreshStatus(); };
       row.appendChild(del);
       box.appendChild(row);
     });
+    renderRuleSets(r.sets || []);
+  } catch(e) {}
+}
+
+function renderRuleSets(sets) {
+  const box = $('ruleSetList');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!sets.length) { box.innerHTML = '<div class="empty">还没有订阅规则集</div>'; return; }
+  sets.forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'sub-row';
+    const left = document.createElement('span');
+    left.textContent = s.name + '（' + s.behavior + '，' + (s.count || 0) + ' 条）· 上次更新 ' + (s.updated_at || '未更新') + (s.error ? ' · ⚠️ ' + s.error : s.ready ? '' : ' · 未下载');
+    const btns = document.createElement('span');
+    const up = document.createElement('button');
+    up.className = 'btn small'; up.textContent = '更新';
+    up.onclick = async () => { up.disabled = true; up.textContent = '更新中…'; const res = await api('/api/rule-sets', {action: 'update', name: s.name}); up.disabled = false; up.textContent = '更新'; if (!res.ok) alert('更新失败：' + res.error); else if (res.sets) renderRuleSets(res.sets); refreshRules(); refreshStatus(); };
+    const del = document.createElement('button');
+    del.className = 'btn gray small'; del.textContent = '删除'; del.style.marginLeft = '6px';
+    del.onclick = async () => { if (!confirm('删除规则集订阅 ' + s.name + '？引用它的规则会失效（自动跳过）。')) return; const res = await api('/api/rule-sets', {action: 'delete', name: s.name}); if (!res.ok) alert('删除失败：' + res.error); refreshRules(); refreshStatus(); };
+    btns.appendChild(up); btns.appendChild(del);
+    row.appendChild(left); row.appendChild(btns);
+    box.appendChild(row);
+  });
+}
+
+async function refreshRuleSetPresets() {
+  try {
+    const r = await api('/api/rule-sets', null, 'GET');
+    const sel = $('rsPresetSel');
+    sel.innerHTML = '';
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '选个常用订阅…'; sel.appendChild(o0);
+    (r.presets || []).forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name + ' · ' + (p.desc || p.url); sel.appendChild(o); });
   } catch(e) {}
 }
 
@@ -2510,13 +2643,67 @@ $('diagExportBtn').onclick = () => {
   URL.revokeObjectURL(a.href);
 };
 
-$('crAddBtn').onclick = async () => {
-  const v = $('crValue').value.trim();
-  if (!v) { alert('先填值'); return; }
-  const res = await api('/api/custom-rules', {action: 'add', rule: {kind: $('crKind').value, value: v, action: $('crAction').value}});
+$('ruleTypeSel').onchange = () => { $('ruleValue').placeholder = ruleTypeHint[$('ruleTypeSel').value] || '匹配值'; };
+$('ruleTypeSel').onchange();
+$('ruleAddBtn').onclick = async () => {
+  const v = $('ruleValue').value.trim();
+  if (!v) { alert('先填匹配值'); return; }
+  const res = await api('/api/rules', {action: 'add', rule: {type: $('ruleTypeSel').value, value: v, action: $('ruleTargetSel').value}});
   if (!res.ok) alert('添加失败：' + res.error);
-  else { $('crValue').value = ''; alert('已添加'); }
-  refreshCustomRules(); refreshStatus();
+  else { $('ruleValue').value = ''; }
+  refreshRules(); refreshStatus();
+};
+$('ruleExportBtn').onclick = async () => {
+  const res = await api('/api/rules', {action: 'export'});
+  if (!res.ok) { alert('导出失败：' + res.error); return; }
+  $('ruleImportText').value = res.text || '';
+  $('ruleImportBox').style.display = 'block';
+  const blob = new Blob([res.text || ''], {type: 'text/plain'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'jcgo-rules.txt';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+$('ruleCopyBtn').onclick = async () => {
+  const res = await api('/api/rules', {action: 'export'});
+  if (!res.ok) { alert('复制失败：' + res.error); return; }
+  try { await navigator.clipboard.writeText(res.text || ''); alert('已复制 ' + (res.text || '').split('\n').filter(Boolean).length + ' 条规则'); }
+  catch(e) { $('ruleImportText').value = res.text || ''; $('ruleImportBox').style.display = 'block'; alert('复制失败，已把规则放进下面的文本框，手动复制'); }
+};
+$('ruleImportToggleBtn').onclick = () => {
+  const b = $('ruleImportBox');
+  b.style.display = b.style.display === 'none' ? 'block' : 'none';
+};
+$('ruleImportBtn').onclick = async () => {
+  const text = $('ruleImportText').value;
+  if (!text.trim()) { alert('先粘贴或输入规则文本'); return; }
+  const res = await api('/api/rules', {action: 'import', text});
+  if (!res.ok) { alert('导入失败：' + res.error); return; }
+  $('ruleImportHint').textContent = res.note || '';
+  $('ruleImportText').value = '';
+  alert(res.note || '导入完成');
+  refreshRules(); refreshStatus();
+};
+$('rsPresetAddBtn').onclick = async () => {
+  const p = $('rsPresetSel').value;
+  if (!p) { alert('先选一个常用订阅'); return; }
+  const res = await api('/api/rule-sets', {action: 'add', preset: p});
+  if (!res.ok) alert('添加失败：' + res.error); else alert('已订阅 ' + p + '，正在下载…');
+  refreshRules(); refreshStatus();
+};
+$('rsAddBtn').onclick = async () => {
+  const name = $('rsName').value.trim(), url = $('rsUrl').value.trim();
+  if (!name || !url) { alert('先填名字和订阅地址'); return; }
+  const res = await api('/api/rule-sets', {action: 'add', name, url, behavior: $('rsBehaviorSel').value});
+  if (!res.ok) alert('添加失败：' + res.error);
+  else { $('rsName').value = ''; $('rsUrl').value = ''; alert('已订阅 ' + name); }
+  refreshRules(); refreshStatus();
+};
+$('rsUpdateAllBtn').onclick = async () => {
+  const res = await api('/api/rule-sets', {action: 'update-all'});
+  if (!res.ok) alert('更新失败：' + res.error); else alert('全部规则集已更新');
+  refreshRules(); refreshStatus();
 };
 
 $('killSwitch').onchange = async () => {
@@ -3391,7 +3578,7 @@ $('gwChk').onchange = async () => { await api('/api/game-watch', {enabled: $('gw
 $('gamePromptAddBtn').onclick = async () => {
   const name = $('gamePromptName').textContent;
   const r = await api('/api/game-watch', {action: 'add-direct', app: name});
-  if (!r.ok) alert('添加失败：' + r.error); else { alert('已给 ' + name + ' 加直连规则'); refreshGameWatch(); refreshCustomRules(); }
+  if (!r.ok) alert('添加失败：' + r.error); else { alert('已给 ' + name + ' 加直连规则'); refreshGameWatch(); refreshRules(); }
 };
 $('gamePromptDismissBtn').onclick = async () => { await api('/api/game-watch', {action: 'dismiss'}); refreshGameWatch(); };
 
@@ -3555,7 +3742,7 @@ function positionGlobeDots() {
 
 loadSettings();
 loadI18n(); // v2.3.7：启动时按生效语言（默认跟随系统）取语言包应用界面文案
-refreshStatus(); refreshNodes(); refreshCustomRules(); refreshSubs(); refreshNetLog(); refreshEgress(); refreshAppRoutes(); refreshMitm(); refreshMesh();
+refreshStatus(); refreshNodes(); refreshRules(); refreshSubs(); refreshNetLog(); refreshEgress(); refreshAppRoutes(); refreshMitm(); refreshMesh();
 checkClipboard();
 // 浏览器导入回来后报一声结果（导入成功/取消/超时，只报 120 秒内的）
 (async () => {

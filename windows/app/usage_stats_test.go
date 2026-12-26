@@ -126,8 +126,8 @@ func TestMaybeReportUsageStats(t *testing.T) {
 		if len(obj) != 5 {
 			t.Errorf("上报体应恰好 5 个字段，实际 %v", obj)
 		}
-		if obj["app_version"] != "2.5.0" {
-			t.Errorf("app_version 应是 2.5.0，实际 %v", obj["app_version"])
+		if obj["app_version"] != "2.6.0" {
+			t.Errorf("app_version 应是 2.6.0，实际 %v", obj["app_version"])
 		}
 		if obj["core"] != "jc-core" {
 			t.Errorf("core 应是 jc-core，实际 %v", obj["core"])

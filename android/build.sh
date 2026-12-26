@@ -11,6 +11,12 @@
 #   允许的：Manifest 里 extractNativeLibs=true，安装时系统会解压出来。
 # - 资源：本来就只有一个布局 + 两个圆形 drawable，没什么可裁的。
 #
+# v2.5.0 再压两轮（目标 < 25MiB）：
+# - 手段 1：gomobile bind 加 -ldflags "-s -w"，给 libgojni.so 脱 DWARF
+#   调试信息，实测 .so 原始大小从约 20.5MB 降到约 14.6MB。
+# - 手段 2：zip 之后、zipalign 之前，advzip -z -4 -i 5 用 zopfli 把
+#   全部 deflate 条目重压一次，实测整包再省约 1.1MB。
+#
 # 签名：首次运行自动生成专用的 release keystore
 # （keystore/jc-clash-release.keystore，密码在 keystore/keystore-passwords.txt，
 # 权限 600）。这个 keystore 只属于 JC Clash，不要丢——丢了以后就没法
@@ -111,6 +117,7 @@ if [ -f "$JC_CORE_SRC" ]; then
         ANDROID_NDK_HOME="$JC_CORE_NDK" \
         TMPDIR="$HOME/workspace/jc-core/.tmp-test" \
         gomobile bind -target=android/arm64 -androidapi 26 \
+          -ldflags "-s -w" \
           -o "$HOME/workspace/mini-clash-android/$JC_CORE_AAR" ./mobile)
       (cd libs && sha256sum jc-core.aar > jc-core.aar.sha256)
       JC_CORE_OK=1
@@ -223,6 +230,25 @@ cd "$OUT/dexdir" && zip -q ../unaligned.apk classes*.dex && cd ../..
 # 注意：这里不用 -0；libclash.so 压过之后 APK 能小约 27MB。
 # extractNativeLibs=true，安装时系统会解压 .so，压缩存放不影响运行。
 cd "$OUT/apk-lib" && zip -9 -q ../unaligned.apk lib/arm64-v8a/libclash.so lib/arm64-v8a/libmihomo-jni.so lib/arm64-v8a/libgojni.so && cd ../..
+
+echo "== zopfli recompress (.so 用 zopfli 重压) =="
+# v2.5.0：zip -9 只是 zlib 级别 9，两个大 .so（libclash.so、libgojni.so）
+# 再用 zopfli（advzip -z -4）重压一次，实测整包再省约 1.1MB。
+# advzip 在 zip 里原地重压全部 deflate 条目（.so 是大头，dex/资源
+# 顺带也压一点），解出的 .so 字节与原来一模一样，unzip -t 全过才算过；
+# -i 5 轮，旧包实测整包 6 分 36 秒、省 1,108,390 字节。
+# advzip 是 apt 装的 advancecomp（/usr/bin/advzip），VM 重启可能丢，
+# 缺了先尝试重装，重装不上直接失败，别静默出大包。
+if ! command -v advzip >/dev/null 2>&1; then
+  echo "advzip 不在，尝试 apt 重装 advancecomp…"
+  apt-get install -y -qq advancecomp || true
+fi
+command -v advzip >/dev/null 2>&1 || { echo "!! 缺少 advzip（advancecomp），zopfli 重压做不了，拒绝构建" >&2; exit 1; }
+ZOPFLI_START="$(date +%s)"
+advzip -z -4 -i 5 -q "$OUT/unaligned.apk"
+echo "zopfli 重压耗时 $(( $(date +%s) - ZOPFLI_START )) 秒"
+unzip -t -q "$OUT/unaligned.apk" || { echo "!! zopfli 重压后 unzip -t 不通过" >&2; exit 1; }
+ls -lh "$OUT/unaligned.apk"
 
 echo "== zipalign =="
 # .so 是压缩存放的，不能做页对齐（-p 只对未压缩条目有效），只做 4 字节对齐。

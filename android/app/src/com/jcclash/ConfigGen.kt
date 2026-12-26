@@ -176,7 +176,32 @@ class ConfigGen private constructor() {
         ): String {
             return buildConfigFull(
                 proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
-                siteRules, extraRules, chainOverrides, activeDns
+                siteRules, extraRules, chainOverrides, activeDns,
+                emptyList(), emptyList()
+            )
+        }
+
+        /** v2.5.0：带规则集订阅的 buildConfigWithGroups。 */
+        @JvmStatic
+        fun buildConfigWithGroups(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>,
+            extraGroups: List<ProxyGroups.GroupDef>,
+            dnsSetting: CustomDns.DnsSetting?,
+            siteRules: List<SmartGroups.SiteRule>,
+            extraRules: List<String>,
+            chainOverrides: Map<String, String>,
+            activeDns: CustomDns.DnsSetting?,
+            ruleProviders: List<Map<String, Any?>>,
+            ruleSetRules: List<String>
+        ): String {
+            return buildConfigFull(
+                proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
+                siteRules, extraRules, chainOverrides, activeDns,
+                ruleProviders, ruleSetRules
             )
         }
 
@@ -209,6 +234,37 @@ class ConfigGen private constructor() {
             extraRules: List<String>,
             chainOverrides: Map<String, String>,
             activeDns: CustomDns.DnsSetting?
+        ): String {
+            return buildConfigFull(
+                proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
+                siteRules, extraRules, chainOverrides, activeDns,
+                emptyList(), emptyList()
+            )
+        }
+
+        /**
+         * v2.5.0：带规则集订阅的完整版。
+         * ruleProviders：RuleSetSubs.providerMap 出来的条目（带 "name" 键，
+         * 写配置时 name 当 rule-providers 的 key、不进 value）；
+         * ruleSetRules：RULE-SET,名字,策略 的规则行。
+         * rule 模式下的 rules 顺序：自建规则（extraRules）→ 规则集
+         * （ruleSetRules）→ 网站规则 → 分应用规则 → 懒人规则。
+         */
+        @JvmStatic
+        fun buildConfigFull(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>,
+            extraGroups: List<ProxyGroups.GroupDef>,
+            dnsSetting: CustomDns.DnsSetting?,
+            siteRules: List<SmartGroups.SiteRule>,
+            extraRules: List<String>,
+            chainOverrides: Map<String, String>,
+            activeDns: CustomDns.DnsSetting?,
+            ruleProviders: List<Map<String, Any?>>,
+            ruleSetRules: List<String>
         ): String {
             val effectiveMode = if (mode == MODE_RULE || mode == MODE_GLOBAL || mode == MODE_DIRECT) {
                 mode
@@ -320,14 +376,29 @@ class ConfigGen private constructor() {
             // rules 内容保持 v2 原样不动。分应用指定节点的规则放最前面。
             // v2.3.4 追加：自建规则（连接记录建的、游戏直连）优先级最高，
             // 其次是按网站选节点的规则，再是分应用规则。
+            // v2.5.0：规则集订阅（RULE-SET）排在自建规则之后、网站规则之前。
             val rules = ArrayList<String>()
             if (effectiveMode == MODE_RULE) {
                 rules.addAll(extraRules)
+                rules.addAll(ruleSetRules)
                 rules.addAll(SmartGroups.siteRulesToConfig(siteRules))
                 rules.addAll(perAppRules)
             }
             rules.addAll(RoutingRules.rulesFor(effectiveMode, geoReady, adBlock))
             cfg["rules"] = ArrayList(rules)
+
+            // v2.5.0：规则集订阅的 rule-providers（启用的才有；name 当 key）。
+            if (ruleProviders.isNotEmpty()) {
+                val providers = LinkedHashMap<String, Any?>()
+                for (p in ruleProviders) {
+                    val name = p["name"]?.toString()?.trim() ?: continue
+                    if (name.isEmpty()) continue
+                    val entry = LinkedHashMap<String, Any?>()
+                    for ((k, v) in p) if (k != "name") entry[k] = v
+                    providers[name] = entry
+                }
+                if (providers.isNotEmpty()) cfg["rule-providers"] = providers
+            }
 
             val opts = DumperOptions()
             opts.defaultFlowStyle = DumperOptions.FlowStyle.BLOCK

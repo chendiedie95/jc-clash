@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.5.0"
+	appVersion      = "2.6.0"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -96,7 +96,10 @@ type AppState struct {
 	TunEnabled      bool         `json:"tun_enabled"`
 	Subscriptions   []SubEntry   `json:"subscriptions"`
 	Aggregated      bool         `json:"aggregated"`
-	CustomRules     []CustomRule `json:"custom_rules"`
+	CustomRules     []CustomRule `json:"custom_rules"` // 旧版自定义分流（加载时迁移成 RuleItems，见 migrateLegacyRulesLocked）
+	// v2.3.8：结构化规则（小火箭式）与规则集订阅
+	RuleItems []RuleItem  `json:"rule_items"`
+	RuleSets  []RuleSetSub `json:"rule_sets"`
 	KillSwitch      bool         `json:"kill_switch"`
 	// v2.1：流量提醒（配额默认 100GB、阈值默认 80%、默认开）
 	TrafficQuotaGB  int  `json:"traffic_quota_gb"`
@@ -520,6 +523,8 @@ func main() {
 	mux.HandleFunc("/api/killswitch", apiKillSwitch)
 	mux.HandleFunc("/api/usage-stats", apiUsageStats)
 	mux.HandleFunc("/api/custom-rules", apiCustomRules)
+	mux.HandleFunc("/api/rules", apiRules)       // v2.3.8：结构化规则
+	mux.HandleFunc("/api/rule-sets", apiRuleSets) // v2.3.8：规则集订阅
 	mux.HandleFunc("/api/subscriptions", apiSubscriptions)
 	mux.HandleFunc("/api/netlog", apiNetLog)
 	mux.HandleFunc("/api/connections", apiConnections)
@@ -639,6 +644,13 @@ func (a *App) loadState() {
 	// v2.3.1 迁移：老版本没有 ManualNode，手动选的节点就是当时选中的节点
 	if a.state.ManualNode == "" {
 		a.state.ManualNode = a.state.SelectedNode
+	}
+	// v2.3.8 迁移：旧 CustomRules（app/site）→ 结构化 RuleItems，老数据不丢
+	a.mu.Lock()
+	migrated := a.migrateLegacyRulesLocked()
+	a.mu.Unlock()
+	if migrated {
+		a.saveState()
 	}
 }
 
@@ -1775,10 +1787,51 @@ func (a *App) writeCoreConfig(proxies []interface{}, names []string) error {
 		}
 		appRules = append(appRules, appRouteRule(rt))
 	}
-	// 用户自定义分流放最前面，优先于内置规则（PROCESS-NAME 只在 Windows 上生效）
+	// 用户自定义分流（v2.3.8 结构化规则）：放分应用与按网站选节点之后、
+	// 内置规则之前；按用户排的顺序写，坏规则/关掉的跳过，不拦住核心。
+	// （PROCESS-NAME 只在 Windows 上生效）
 	var customRules []string
-	for _, cr := range a.state.CustomRules {
-		customRules = append(customRules, customRuleLine(cr))
+	{
+		known := map[string]bool{}
+		for _, n := range names {
+			known[n] = true
+		}
+		known[groupName] = true
+		known[autoGroupName] = true
+		known[globalGroupName] = true
+		for _, g := range a.state.ProxyGroups {
+			known[g.Name] = true
+		}
+		ruleSetNames := map[string]bool{}
+		for _, s := range a.state.RuleSets {
+			ruleSetNames[s.Name] = true
+		}
+		items := a.state.RuleItems
+		if len(items) == 0 {
+			items = migrateCustomRules(a.state.CustomRules)
+		}
+		// 引用了还没下载好的规则集、或地理库缺失时引用 GEOSITE/GEOIP：
+		// 写进去会让 mihomo -t 校验失败、整个配置退回只有 MATCH 的保底，
+		// 反而把其他好规则也拖垮——先跳过，等下载好/库就绪再进配置。
+		var readyItems []RuleItem
+		for _, it := range items {
+			if it.Type == ruleTypeRuleSet && !a.ruleSetFileReady(it.Value) {
+				logger.Printf("规则集 %q 还没下载好，跳过它的 RULE-SET 规则", it.Value)
+				continue
+			}
+			if a.geoFallback && (it.Type == ruleTypeGEOSITE || it.Type == ruleTypeGEOIP) {
+				logger.Printf("分流数据库不可用，跳过 %s 规则 %q", it.Type, it.Value)
+				continue
+			}
+			// lite 版不下 geosite.dat，GEOSITE 规则写进去校验必失败，同样跳过
+			//（GEOIP 在 lite 下可用，不拦）
+			if a.state.GeoLite && it.Type == ruleTypeGEOSITE {
+				logger.Printf("lite 版不用 GEOSITE，跳过 GEOSITE 规则 %q", it.Value)
+				continue
+			}
+			readyItems = append(readyItems, it)
+		}
+		customRules = ruleItemsToLines(readyItems, known, ruleSetNames)
 	}
 	// v2.3.5（A② 按网站选节点）：放分应用规则之后、自定义规则之前
 	var siteRules []string
@@ -1900,6 +1953,14 @@ func (a *App) writeCoreConfig(proxies []interface{}, names []string) error {
 		"proxies":      proxies,
 		"proxy-groups": proxyGroups,
 		"rules":        rules,
+	}
+	// v2.3.8：规则集订阅（rule-providers）——只在懒人规则下写，已下载好
+	// 缓存文件的订阅才进；RULE-SET 规则行在 customRules 里引用它们。
+	// 全局/直连模式下核心忽略规则，provider 也不写，免得启动时多一次拉取。
+	if normalizeMode(mode) == modeRule {
+		if providers := a.ruleProvidersConfig(); len(providers) > 0 {
+			cfg["rule-providers"] = providers
+		}
 	}
 	out, err := yaml.Marshal(cfg)
 	if err != nil {

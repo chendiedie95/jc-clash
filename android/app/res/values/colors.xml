@@ -79,4 +79,19 @@
     <color name="glass_chip_border">#80FFFFFF</color>
     <color name="glass_row_pressed">#8CE8F1FF</color>
     <color name="glass_banner_fill">#CCEAF5FE</color>
+    <!-- Skylark 深色主页（v2.6）：底近黑、卡片深灰、主色亮蓝；只给主界面用 -->
+    <color name="skylark_bg">#0B0B10</color>
+    <color name="skylark_card">#17171D</color>
+    <color name="skylark_blue">#2E5BFF</color>
+    <color name="skylark_blue_light">#4D7CFE</color>
+    <color name="skylark_blue_dark">#2447D6</color>
+    <color name="skylark_ring">#14142A</color>
+    <color name="skylark_text">#FFFFFF</color>
+    <color name="skylark_text_secondary">#9A9AA5</color>
+    <color name="skylark_text_muted">#6E6E7A</color>
+    <color name="skylark_divider">#26262E</color>
+    <color name="skylark_seg_selected">#3A3A46</color>
+    <color name="skylark_seg_border">#3A3A46</color>
+    <color name="skylark_nav_pill">#2A2A35</color>
+    <color name="skylark_power_off">#2A2A32</color>
 </resources>

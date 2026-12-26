@@ -27,10 +27,12 @@ var (
 	trayNodeClick = make(chan string, 4)
 )
 
-// startTray 启动 Windows 托盘图标（只在 Windows 上有；Linux 下是空操作）。
-// 关掉浏览器窗口不会退出程序，托盘常驻，核心继续转发；从托盘可以重新打开界面、开关代理、切换节点或退出。
-func startTray() {
-	systray.Run(trayReady, trayExit)
+// startTrayAsync 启动 Windows 托盘图标（只在 Windows 上有；Linux 下是空操作）。
+// Wails 版：systray 要和 Wails 各占一个消息循环，Wails 占主线程，
+// 所以托盘放 goroutine 跑（Wails 官方文档推荐的就是这套组合）。
+// 关掉窗口不会退出程序，托盘常驻，核心继续转发；从托盘可以重新打开界面、开关代理、切换节点或退出。
+func startTrayAsync() {
+	go systray.Run(trayReady, trayExit)
 }
 
 func trayReady() {
@@ -38,7 +40,7 @@ func trayReady() {
 	applyIconVariant(app.state.IconVariant) // v2.3.4（B2）：托盘图标跟用户选的变体
 	systray.SetTitle("JCGo")
 	systray.SetTooltip("JCGo")
-	mOpen := systray.AddMenuItem("打开界面", "在浏览器里打开 JCGo")
+	mOpen := systray.AddMenuItem("打开界面", "显示 JCGo 窗口")
 	// 当前节点 + 今日流量（只看，不可点；A5 托盘快捷换节点）
 	mCurrent := systray.AddMenuItem("当前：未选择节点", "当前用的节点与今日流量")
 	mCurrent.Disable()
@@ -140,7 +142,8 @@ func trayReady() {
 	for {
 		select {
 		case <-mOpen.ClickedCh:
-			openBrowser(fmt.Sprintf("http://127.0.0.1:%d", app.uiPort))
+			// Wails 版：显示原生窗口，不再开浏览器
+			wailsShowWindow()
 		case <-mToggle.ClickedCh:
 			app.mu.Lock()
 			running := app.running
@@ -208,7 +211,8 @@ func trayReady() {
 				}
 			}
 		case <-mQuit.ClickedCh:
-			systray.Quit()
+			// Wails 版：走 Wails 退出，清理在 OnShutdown（trayExit）里做
+			wailsQuit()
 		case <-mShortcut.ClickedCh:
 			if err := createDesktopShortcut(); err != nil {
 				app.lastErr = err.Error()

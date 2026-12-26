@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.3.8"
+	appVersion      = "2.4.1"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -560,10 +560,12 @@ func main() {
 
 	addr := fmt.Sprintf("127.0.0.1:%d", app.uiPort)
 	logger.Printf("界面地址 http://%s", addr)
-	if !elevatedTun {
+	// Wails 版不打开浏览器（界面在原生窗口里）；非 Wails 版保持老行为
+	if !elevatedTun && !wailsMode {
 		go openBrowser("http://" + addr)
 	}
-	// 界面服务放后台跑，主线程交给系统托盘（Windows）；Linux 下没有托盘，直接等着。
+	// 界面服务放后台跑（快捷动作转发、跳转列表、看门狗还靠它；Wails 窗口
+	// 的界面不走这里，走 AssetServer + 同一个 mux）。
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		logger.Fatalf("界面服务启动失败: %v", err)
@@ -579,11 +581,9 @@ func main() {
 	}
 	// 2.6：匿名使用统计每天一次（开关默认关闭；后台跑，不阻塞启动）。
 	go app.maybeReportUsageStats("", 0, nil)
-	if runtime.GOOS == "windows" {
-		startTray()
-	} else {
-		select {}
-	}
+	// Wails 版：原生窗口 + 托盘都在 runDesktop 里（Windows 上 Wails 占主线程，
+	// 托盘放 goroutine；非 Windows 保持老行为：没有托盘，直接等着）。
+	runDesktop(mux)
 }
 
 func dataDir() string {

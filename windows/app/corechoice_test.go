@@ -1,7 +1,7 @@
 // corechoice_test.go：核心选择判定单测（2b 步骤 ③）。
-// 判定样例与 DESIGN.md §6.2 / jc-core 侧 G-5 单测同一批（VLESS+Reality 通过；
-// VLESS 无 Reality、VMess/Trojan/SS/Hy2/TUIC 不通过；flow 非 vision 不通过；
-// 缺 short-id 不通过；network 非 tcp 不通过）。
+// 判定样例与 jc-core 侧 config 单测同一批（VLESS+Reality / Trojan / SS /
+// VMess / TUIC / AnyTLS / Hy2 / TrustTunnel 各自通过；缺凭证、坏 flow、
+// network 非 tcp、未知类型不通过）。
 package main
 
 import (
@@ -12,9 +12,11 @@ import (
 func vlessRealityMap(name string) map[string]interface{} {
 	return map[string]interface{}{
 		"type": "vless", "name": name, "server": "example.com", "port": 443,
-		"uuid": "u", "tls": true, "servername": "example.com",
+		"uuid": "9624a82f-00eb-4cd4-ae5a-8470c25e1f9d", "tls": true, "servername": "example.com",
 		"flow": "xtls-r-vision", "network": "tcp",
-		"reality-opts": map[string]interface{}{"public-key": "pk", "short-id": "sid"},
+		// 公钥须是 32 字节 base64url、short-id 须是 16 位 hex（与 jc-core
+		// 侧 validateVlessNode 的格式校验一致，占位 "pk"/"sid" 通不过）。
+		"reality-opts": map[string]interface{}{"public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "short-id": "0000000000000000"},
 	}
 }
 
@@ -46,7 +48,7 @@ func TestIsJcCoreEligible(t *testing.T) {
 		}, false},
 		{"VLESS 有公钥缺 short-id 不通过", func() map[string]interface{} {
 			m := vlessRealityMap("节点B")
-			m["reality-opts"] = map[string]interface{}{"public-key": "pk"}
+			m["reality-opts"] = map[string]interface{}{"public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
 			return m
 		}(), false},
 		{"VLESS 没开 TLS 不通过", func() map[string]interface{} {
@@ -54,20 +56,38 @@ func TestIsJcCoreEligible(t *testing.T) {
 			m["tls"] = false
 			return m
 		}(), false},
-		{"VMess 不通过", map[string]interface{}{
+		{"VMess 通过", map[string]interface{}{
+			"type": "vmess", "name": "节点C", "server": "example.com", "port": 443, "uuid": "9624a82f-00eb-4cd4-ae5a-8470c25e1f9d", "tls": true,
+		}, true},
+		{"VMess 坏 UUID 不通过", map[string]interface{}{
 			"type": "vmess", "name": "节点C", "server": "example.com", "port": 443, "uuid": "u", "tls": true,
 		}, false},
-		{"Trojan 不通过", map[string]interface{}{
+		{"Trojan 通过", map[string]interface{}{
 			"type": "trojan", "name": "节点C", "server": "example.com", "port": 443, "password": "p", "tls": true,
-		}, false},
-		{"SS 不通过", map[string]interface{}{
+		}, true},
+		{"SS 通过", map[string]interface{}{
 			"type": "ss", "name": "节点C", "server": "example.com", "port": 443, "password": "p", "cipher": "aes-128-gcm",
-		}, false},
-		{"Hy2 不通过", map[string]interface{}{
+		}, true},
+		{"Hy2 通过", map[string]interface{}{
 			"type": "hysteria2", "name": "节点C", "server": "example.com", "port": 443, "password": "p",
+		}, true},
+		{"Hy2 缺密码不通过", map[string]interface{}{
+			"type": "hysteria2", "name": "节点C", "server": "example.com", "port": 443,
 		}, false},
-		{"TUIC 不通过", map[string]interface{}{
-			"type": "tuic", "name": "节点C", "server": "example.com", "port": 443, "uuid": "u", "password": "p",
+		{"TUIC 通过", map[string]interface{}{
+			"type": "tuic", "name": "节点C", "server": "example.com", "port": 443, "uuid": "9624a82f-00eb-4cd4-ae5a-8470c25e1f9d", "password": "p",
+		}, true},
+		{"TrustTunnel 通过", map[string]interface{}{
+			"type": "trusttunnel", "name": "节点C", "server": "example.com", "port": 443, "username": "u", "password": "p", "sni": "example.com",
+		}, true},
+		{"TrustTunnel 缺用户名不通过", map[string]interface{}{
+			"type": "trusttunnel", "name": "节点C", "server": "example.com", "port": 443, "password": "p", "sni": "example.com",
+		}, false},
+		{"TrustTunnel 缺 SNI 不通过", map[string]interface{}{
+			"type": "trusttunnel", "name": "节点C", "server": "example.com", "port": 443, "username": "u", "password": "p",
+		}, false},
+		{"未知类型 snell 不通过", map[string]interface{}{
+			"type": "snell", "name": "节点C", "server": "example.com", "port": 443, "password": "p",
 		}, false},
 		{"flow 非 vision 不通过", func() map[string]interface{} {
 			m := vlessRealityMap("节点D")
@@ -96,32 +116,36 @@ func TestExplainIneligible(t *testing.T) {
 		node map[string]interface{}
 		want string
 	}{
-		{"VMess", map[string]interface{}{"type": "vmess", "name": "x"}, "不是 VLESS 节点"},
+		{"VMess 缺 UUID", map[string]interface{}{"type": "vmess", "name": "x", "server": "example.com", "port": 443}, "没有填 UUID"},
+		{"Hy2 缺密码", map[string]interface{}{"type": "hysteria2", "name": "x", "server": "example.com", "port": 443}, "没有填密码"},
+		{"TT 缺用户名", map[string]interface{}{"type": "trusttunnel", "name": "x", "server": "example.com", "port": 443}, "没有填用户名"},
+		{"TT 缺 SNI", map[string]interface{}{"type": "trusttunnel", "name": "x", "server": "example.com", "port": 443, "username": "u", "password": "p"}, "没有填 SNI"},
+		{"未知类型", map[string]interface{}{"type": "snell", "name": "x", "server": "example.com", "port": 443}, "不支持该协议类型"},
 		{"无 TLS", func() map[string]interface{} {
 			m := vlessRealityMap("x")
 			m["tls"] = false
 			return m
-		}(), "未开启 TLS"},
+		}(), "没有开 TLS"},
 		{"无公钥", func() map[string]interface{} {
 			m := vlessRealityMap("x")
-			m["reality-opts"] = map[string]interface{}{"short-id": "sid"}
+			m["reality-opts"] = map[string]interface{}{"short-id": "0000000000000000"}
 			return m
 		}(), "没有 Reality 公钥"},
 		{"无 short-id", func() map[string]interface{} {
 			m := vlessRealityMap("x")
-			m["reality-opts"] = map[string]interface{}{"public-key": "pk"}
+			m["reality-opts"] = map[string]interface{}{"public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
 			return m
 		}(), "没有 Reality short-id"},
 		{"flow 不支持", func() map[string]interface{} {
 			m := vlessRealityMap("x")
 			m["flow"] = "other"
 			return m
-		}(), "flow 不受支持"},
+		}(), "不支持该 flow"},
 		{"network 不是 TCP", func() map[string]interface{} {
 			m := vlessRealityMap("x")
 			m["network"] = "grpc"
 			return m
-		}(), "传输层不是 TCP"},
+		}(), "不支持该传输层"},
 	} {
 		got := ExplainIneligible(c.node)
 		if got == "" {

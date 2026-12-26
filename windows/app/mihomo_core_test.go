@@ -268,3 +268,90 @@ func TestNodeFromMap(t *testing.T) {
 		t.Fatal("缺 short-id 应判定不适用")
 	}
 }
+
+func TestParseBandwidth(t *testing.T) {
+	cases := []struct {
+		in   interface{}
+		want int64
+	}{
+		{"100 Mbps", 12500000},  // 100 兆比特 = 12.5 MB/s
+		{"100Mbps", 12500000},   // 无空格也认
+		{"1.5 Gbps", 187500000}, // 小数也认
+		{"10 MB/s", 10000000},   // 字节单位
+		{"10 MB", 10000000},
+		{"1024", 1024}, // 裸数字 = 字节/秒
+		{"1 KiB", 1024},
+		{"1 MiB", 1048576},
+		{"1 Kbps", 125},
+		{"1 kbps", 125},
+		{"200 Mbps", 25000000},
+		{int64(12345), 12345}, // 数字直取
+		{12500000, 12500000},
+		{float64(12500000), 12500000},
+		{"", 0},
+		{"abc", 0},
+		{"100 XB/s", 0},      // 未知单位 → 0（缺字段）
+		{"-5 Mbps", -625000}, // 负数原样返回，校验层拒掉
+		{nil, 0},
+	}
+	for _, tc := range cases {
+		if got := parseBandwidth(tc.in); got != tc.want {
+			t.Errorf("parseBandwidth(%v) = %d, want %d", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestNodeFromMapHy2Bandwidth(t *testing.T) {
+	m := map[string]interface{}{
+		"type": "hysteria2", "name": "hy2", "server": "example.com", "port": 443,
+		"password": "auth", "sni": "www.microsoft.com", "skip-cert-verify": true,
+		"obfs": "salamander", "obfs-password": "psk-1234",
+		"ports": "20000-50000", "hop-interval": "60s",
+		"up": "100 Mbps", "down": "200 Mbps",
+	}
+	n := nodeFromMap(m)
+	if n.UpBandwidthBps != 12500000 || n.DownBandwidthBps != 25000000 {
+		t.Fatalf("Hy2 带宽 = %d/%d, want 12500000/25000000: %+v", n.UpBandwidthBps, n.DownBandwidthBps, n)
+	}
+	if n.HopPorts != "20000-50000" || n.HopIntervalSeconds != 60 {
+		t.Fatalf("Hy2 跳跃字段丢了：%+v", n)
+	}
+	// 不填 up/down：带宽 0（不限），节点仍合法。
+	m2 := map[string]interface{}{
+		"type": "hysteria2", "name": "hy2b", "server": "example.com", "port": 443,
+		"password": "auth",
+	}
+	n2 := nodeFromMap(m2)
+	if n2.UpBandwidthBps != 0 || n2.DownBandwidthBps != 0 {
+		t.Fatalf("缺带宽应为 0/0，得到 %d/%d", n2.UpBandwidthBps, n2.DownBandwidthBps)
+	}
+}
+
+func TestNodeFromMapTTClientRandom(t *testing.T) {
+	m := map[string]interface{}{
+		"type": "trusttunnel", "name": "tt", "server": "example.com", "port": 443,
+		"username": "u", "password": "p", "sni": "tt.example.test",
+		"alpn": []interface{}{"h2"}, "client-random-auth-key": "00112233445566778899aabbccddeeff",
+	}
+	n := nodeFromMap(m)
+	if n.ClientRandomAuthKey != "00112233445566778899aabbccddeeff" {
+		t.Fatalf("client_random key = %q, want 00112233445566778899aabbccddeeff: %+v", n.ClientRandomAuthKey, n)
+	}
+	// snake_case 键也认。
+	m2 := map[string]interface{}{
+		"type": "trusttunnel", "name": "tt2", "server": "example.com", "port": 443,
+		"username": "u", "password": "p", "sni": "tt.example.test",
+		"client_random_auth_key": "aabbcc",
+	}
+	if n2 := nodeFromMap(m2); n2.ClientRandomAuthKey != "aabbcc" {
+		t.Fatalf("snake_case key = %q, want aabbcc: %+v", n2.ClientRandomAuthKey, n2)
+	}
+	// 不填：空。
+	m3 := map[string]interface{}{
+		"type": "trusttunnel", "name": "tt3", "server": "example.com", "port": 443,
+		"username": "u", "password": "p", "sni": "tt.example.test",
+	}
+	if n3 := nodeFromMap(m3); n3.ClientRandomAuthKey != "" {
+		t.Fatalf("缺 key 应为空，得到 %q", n3.ClientRandomAuthKey)
+	}
+}

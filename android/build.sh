@@ -25,7 +25,13 @@ JAVA_HOME="$PWD/tools/jdk-17.0.21.1+2"
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 
-AAR="libs/libmihomo-android-v0.3.23.aar"
+AAR="libs/libmihomo-android-v0.3.23-ts.aar"
+# v2.4.2：-ts 是咱们自己重编的 v0.3.23（mihomo v1.19.36 不变），
+# 只改了一处：GO_TAGS 去掉 no_tailscale，Tailscale 出站编进去了。
+# 官方原版 AAR 编译时带 no_tailscale，Tailscale 出站是关掉的。
+# 重编源码在 ~/workspace/ts-aar-build/libmihomo-android（v0.3.23），
+# 只重编了 arm64（App 只发 arm64）；另外两个 ABI 还是官方原版的 .so。
+# 升级上游 AAR 时记得用同样办法重编，不然 Tailscale 又没了。
 AAR_CLASSES="out/aar/classes.jar"
 # 2b 步骤①：自研核 AAR（gomobile 从 ~/workspace/jc-core/mobile 打包，
 # 与 libmihomo AAR 并行、另起变量，不复用同一套）。
@@ -44,7 +50,7 @@ BCUTIL="libs/bcutil-jdk18on-1.78.1.jar"
 KOTLINC="tools/kotlinc/bin/kotlinc"
 R8_JAR="tools/r8.jar"
 OUT=out
-APK="$OUT/jc-clash-release.apk"
+APK="$OUT/JCGO.apk"
 rm -rf "$OUT"
 mkdir -p "$OUT/compiled" "$OUT/classes" "$OUT/dexdir" "$OUT/gen" "$OUT/aar" "$OUT/apk-lib/lib/arm64-v8a"
 
@@ -66,25 +72,33 @@ fi
 PASS="$(cat "$PASSFILE")"
 
 echo "== core verify: AAR 哈希校验 + 生成 core-sha256.txt =="
-# 核心验真分两步：先校验 AAR 文件本身的 SHA256（与 oviron/libmihomo-android
-# v0.3.23 官方 release 公布的哈希比对，对不上直接拒绝构建）；再从这个
+# 核心验真分两步：先校验 AAR 文件本身的 SHA256（与咱们自己重编的
+# -ts 包公布的哈希比对，对不上直接拒绝构建）；再从这个
 # 已验真的 AAR 里取出 arm64 的 libclash.so 算哈希，写进随 App 打包的
 # core-sha256.txt；App 启动核心前拿它验 nativeLibraryDir 里的 .so。
-(cd libs && sha256sum -c libmihomo-android-v0.3.23.aar.sha256) \
+(cd libs && sha256sum -c libmihomo-android-v0.3.23-ts.aar.sha256) \
   || { echo "!! AAR 哈希不对，拒绝构建" >&2; exit 1; }
 rm -rf "$OUT/aar-verify" && mkdir -p "$OUT/aar-verify"
 unzip -o -q "$AAR" -d "$OUT/aar-verify" "jni/arm64-v8a/libclash.so"
 SO_HASH="$(sha256sum "$OUT/aar-verify/jni/arm64-v8a/libclash.so" | awk '{print $1}')"
-printf '%s  libclash.so (arm64-v8a, libmihomo-android v0.3.23, mihomo v1.19.36)\n' \
+printf '%s  libclash.so (arm64-v8a, libmihomo-android v0.3.23-ts custom, mihomo v1.19.36)\n' \
   "$SO_HASH" > app/assets/core-sha256.txt
 echo "libclash.so SHA256: $SO_HASH"
 
 echo "== jc-core AAR（gomobile 打包，2b 步骤①）=="
-# 源码比 AAR 新才重编；无工具链但有旧 AAR + sha256 就校验旧的；
-# 两者都没有就跳过、不阻塞构建（自研核第 4 步才接线）。
+# jc-core 任一 .go 源码比 AAR 新才重编（只看 mobile.go 会漏掉 engine /
+# config / 新协议包的改动，2026-12-26 Hy2/TT 接线时就差点漏重编）；
+# 无工具链但有旧 AAR + sha256 就校验旧的；两者都没有就跳过、不阻塞构建
+#（自研核第 4 步才接线）。
 JC_CORE_OK=0
 if [ -f "$JC_CORE_SRC" ]; then
-  if [ ! -f "$JC_CORE_AAR" ] || [ "$JC_CORE_SRC" -nt "$JC_CORE_AAR" ]; then
+  JC_CORE_NEWER=""
+  if [ ! -f "$JC_CORE_AAR" ]; then
+    JC_CORE_NEWER="missing"
+  else
+    JC_CORE_NEWER="$(find "$HOME/workspace/jc-core" -name '*.go' -newer "$JC_CORE_AAR" 2>/dev/null | head -1)"
+  fi
+  if [ -n "$JC_CORE_NEWER" ]; then
     if [ -d "$JC_CORE_NDK" ] && [ -x "$HOME/go/bin/gomobile" ]; then
       echo "gomobile 重新打 jc-core.aar…"
       mkdir -p "$HOME/workspace/jc-core/.tmp-test"

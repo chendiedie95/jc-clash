@@ -4,7 +4,7 @@
 // 下载源顺序（v2.3.7 起）：GitHub Pages → GitHub Releases → Vercel
 // （jsDelivr 对 exe 返回 403、自己域名边缘缓存坏，均已从 exe 源移除）；
 // 下载过程报进度百分比；
-// 下载后对照发布里的 JCClash.exe.sha256 验哈希，对不上就换下一个源；
+// 下载后对照发布里的 JCGO.exe.sha256 验哈希，对不上就换下一个源；
 // v2.3.6：任一源失败（exe 下不到、.sha256 拿不到或解析失败、哈希对不上、
 // 安装包版本号对不上）都记一条原因然后试下一个源，只有全部源都失败才取消更新
 // （以前 .sha256 解析失败和锁定源哈希对不上直接 return 取消，大陆用户三个源
@@ -40,7 +40,7 @@ func appUpdateRepoBase() string {
 	return appUpdateRepoDefault
 }
 
-func appUpdateAssetName() string { return "JCClash.exe" }
+func appUpdateAssetName() string { return "JCGO.exe" }
 
 // appUpdateProgress 应用更新下载进度（界面轮询 /api/app-update/progress 看）。
 type appUpdateProgress struct {
@@ -131,19 +131,19 @@ func appUpdateVercelBase() string {
 func appUpdateDownloadSources(tag string) []appUpdateSource {
 	if repo := os.Getenv("JCCLASH_APP_REPO"); repo != "" {
 		base := strings.TrimSuffix(repo, "/") + "/releases/download/" + tag
-		return []appUpdateSource{{Name: "GitHub", AssetURL: base + "/JCClash.exe", ShaURL: base + "/JCClash.exe.sha256"}}
+		return []appUpdateSource{{Name: "GitHub", AssetURL: base + "/JCGO.exe", ShaURL: base + "/JCGO.exe.sha256"}}
 	}
-	pagesURL := "https://chendiedie95.github.io/jcgo-downloads/JCClash.exe"
+	pagesURL := "https://chendiedie95.github.io/jcgo-downloads/JCGO.exe"
 	if v := os.Getenv("JCCLASH_APP_PAGES"); v != "" {
-		pagesURL = strings.TrimSuffix(v, "/") + "/JCClash.exe"
+		pagesURL = strings.TrimSuffix(v, "/") + "/JCGO.exe"
 	}
-	vercelURL := "https://jcgo-downloads.vercel.app/JCClash.exe"
+	vercelURL := "https://jcgo-downloads.vercel.app/JCGO.exe"
 	if v := os.Getenv("JCCLASH_APP_VERCEL"); v != "" {
-		vercelURL = strings.TrimSuffix(v, "/") + "/JCClash.exe"
+		vercelURL = strings.TrimSuffix(v, "/") + "/JCGO.exe"
 	}
 	return []appUpdateSource{
 		{Name: "GitHub Pages", AssetURL: pagesURL, ShaURL: pagesURL + ".sha256"},
-		{Name: "GitHub", AssetURL: appUpdateRepoBase() + "/releases/download/" + tag + "/JCClash.exe", ShaURL: appUpdateRepoBase() + "/releases/download/" + tag + "/JCClash.exe.sha256"},
+		{Name: "GitHub", AssetURL: appUpdateRepoBase() + "/releases/download/" + tag + "/JCGO.exe", ShaURL: appUpdateRepoBase() + "/releases/download/" + tag + "/JCGO.exe.sha256"},
 		{Name: "Vercel", AssetURL: vercelURL, ShaURL: vercelURL + ".sha256"},
 	}
 }
@@ -166,7 +166,7 @@ func appUpdateDownloadSourcesFor(tag, assetName string) []appUpdateSource {
 // updateDir 存放待安装的新版、更新助手脚本与更新结果
 func (a *App) updateDir() string { return filepath.Join(a.dataDir, "update") }
 
-func (a *App) pendingExePath() string    { return filepath.Join(a.updateDir(), "JCClash.exe.new") }
+func (a *App) pendingExePath() string    { return filepath.Join(a.updateDir(), "JCGO.exe.new") }
 func (a *App) pendingInfoPath() string   { return filepath.Join(a.updateDir(), "pending.json") }
 func (a *App) updaterScriptPath() string { return filepath.Join(a.updateDir(), "updater.ps1") }
 func (a *App) updateResultPath() string  { return filepath.Join(a.updateDir(), "update-result.txt") }
@@ -297,7 +297,7 @@ func isHex64(s string) bool {
 }
 
 // parseSha256File 解析 .sha256 文件（sha256sum 格式："<哈希>  文件名"），
-// 优先找 JCClash.exe 这一行；只有一行时也接受
+// 优先找 JCGO.exe 这一行；只有一行时也接受
 func parseSha256File(data []byte, assetName string) (string, error) {
 	var fallback string
 	for _, line := range strings.Split(string(data), "\n") {

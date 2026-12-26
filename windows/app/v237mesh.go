@@ -8,7 +8,7 @@
 // 流程骨架（首次启用时）：
 //   1. helper 缺失 → 按更新器同一套下载源顺序（GitHub Pages →
 //      GitHub Releases → Vercel，见 appUpdateDownloadSourcesFor）
-//      从 GitHub release 下 jcgo-tailscale.exe + .sha256，验哈希
+//      从 GitHub release 下 JCGO-tailscale.exe + .sha256，验哈希
 //      后存到 dataDir/helper/；任一源失败记原因换下一个，全部失败
 //      就明确报错，不装、不启动、不假装连上。
 //   2. helper 在位 → 起子进程（127.0.0.1:18099，--dir 指到
@@ -19,7 +19,7 @@
 //      没连上就是“需要登录/未启动”，绝不显示假的“已连接”。
 //   4. 退出程序时杀掉 helper 子进程（apiQuit 里调 meshStop）。
 //
-// 真下载要等发版后才有文件（release 里还没发过 jcgo-tailscale.exe）：
+// v2.5.0 起 helper 随正式版一起发（release 里有 JCGO-tailscale.exe）：
 // 沙箱里 helper 一定是缺失状态，/api/mesh 如实报 missing + 未启动。
 // 真机待验见 ~/workspace/v237-tailscale-mitm/INTEGRATION.md §8。
 package main
@@ -44,11 +44,36 @@ import (
 const meshHelperPort = 18099
 
 // meshHelperAssetName：release 里的 helper 文件名（Windows 是 exe）。
+// v2.5.0 起改叫 JCGO-tailscale.exe（之前叫 jcgo-tailscale.exe，
+// 老用户升级后 meshHelperState 会把旧文件改名过来，不用重新下载）。
 func meshHelperAssetName() string {
+	if runtime.GOOS == "windows" {
+		return "JCGO-tailscale.exe"
+	}
+	return "JCGO-tailscale"
+}
+
+// meshLegacyHelperName：v2.5.0 之前 helper 在 release 里叫这个名字。
+func meshLegacyHelperName() string {
 	if runtime.GOOS == "windows" {
 		return "jcgo-tailscale.exe"
 	}
 	return "jcgo-tailscale"
+}
+
+// migrateMeshHelperName：旧名 helper 改名成新名（只做一次；新文件已在就什么都不做）。
+func (a *App) migrateMeshHelperName() {
+	newPath := a.meshHelperPath()
+	if _, err := os.Stat(newPath); err == nil {
+		return
+	}
+	oldPath := filepath.Join(a.meshHelperDir(), meshLegacyHelperName())
+	if _, err := os.Stat(oldPath); err != nil {
+		return
+	}
+	if err := os.Rename(oldPath, newPath); err == nil {
+		logger.Printf("Tailscale helper 已从旧文件名 %s 改名成 %s", meshLegacyHelperName(), meshHelperAssetName())
+	}
 }
 
 func (a *App) meshHelperDir() string  { return filepath.Join(a.dataDir, "helper") }
@@ -57,6 +82,7 @@ func (a *App) meshStateDir() string   { return filepath.Join(a.dataDir, "tailsca
 
 // meshHelperState：helper 文件状态（missing：没下过；ready：在位待启动）。
 func (a *App) meshHelperState() string {
+	a.migrateMeshHelperName()
 	if fi, err := os.Stat(a.meshHelperPath()); err == nil && fi.Size() > 0 {
 		return "ready"
 	}
@@ -256,7 +282,7 @@ func (a *App) meshStatus() map[string]interface{} {
 		"exit_node": exitNode, "accept_routes": acceptRoutes,
 		"advertise_exit_node": advertiseExitNode,
 		"last_error": lastErr,
-		"note": "helper 还没发布时首次启用会下载失败，这是正常的：发版后 release 里才有这个文件",
+		"note": "首次启用会自动下载 helper（验哈希后才用）",
 	}
 }
 

@@ -380,6 +380,10 @@
           <input type="text" id="subUrl" placeholder="粘贴 Clash 订阅链接（https://…）">
           <button class="btn" id="importBtn">导入</button>
         </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn gray small" id="cfImportBtn" style="flex:1">🌐 浏览器导入</button>
+        </div>
+        <div class="muted" style="margin-top:6px">有些面板订阅会被 Cloudflare 人机验证拦住（导入失败、HTTP 403）：点浏览器导入，在窗口里自己过验证，通过后自动导入。</div>
         <div style="margin-top:10px">
           <button class="btn gray small" id="qrBtn">从图片识别二维码导入</button>
           <input type="file" id="qrFile" accept="image/*" style="display:none">
@@ -402,7 +406,7 @@
       <span style="font-size:14px"><b>TUN 模式</b> <span class="muted">（虚拟网卡，抓全部流量）</span></span>
       <button class="tun-switch" id="tunBtn">已关闭</button>
     </div>
-    <div class="muted" id="tunAdminHint" style="margin-top:6px; display:none">当前不是管理员身份：点 TUN 开关时会弹出管理员授权窗口，点“是”后程序自动重启并开启 TUN；也可以先退出，再右键 JCClash.exe 选择“以管理员身份运行”。</div>
+    <div class="muted" id="tunAdminHint" style="margin-top:6px; display:none">当前不是管理员身份：点 TUN 开关时会弹出管理员授权窗口，点“是”后程序自动重启并开启 TUN；也可以先退出，再右键 JCGO.exe 选择“以管理员身份运行”。</div>
     <div class="muted" id="tunOnHint" style="margin-top:6px; display:none">TUN 已开启，全部流量走虚拟网卡，系统代理不作改动。</div>
     <div class="err" id="errBox" style="display:none"></div>
   </div>
@@ -2181,6 +2185,9 @@ async function refreshSubs() {
       const line = document.createElement('div');
       line.className = 'sub-menu-line';
       line.textContent = s.line || '';
+      // 浏览器导入的订阅：标一下；撞上 403 记了“需重新验证”也标出来
+      if (s.needs_reverify) line.textContent += ' · ⚠️ 需重新验证';
+      else if (s.browser_import) line.textContent += ' · 浏览器导入';
       texts.appendChild(name);
       texts.appendChild(line);
       const right = document.createElement('span');
@@ -2189,6 +2196,21 @@ async function refreshSubs() {
       row.appendChild(dot);
       row.appendChild(texts);
       row.appendChild(right);
+      // 浏览器导入的订阅：给一个“浏览器刷新”按钮（纯 HTTP 刷新过不了验证，
+      // 得回浏览器里再过一次；cookie 存在 WebView2 自己的 profile 里，不用重登）
+      if (s.browser_import) {
+        const b = document.createElement('button');
+        b.className = 'btn gray small';
+        b.textContent = s.needs_reverify ? '⚠️ 重新验证' : '🌐 浏览器刷新';
+        b.addEventListener('pointerdown', ev => ev.stopPropagation());
+        b.onclick = async (ev) => {
+          ev.stopPropagation();
+          if (!confirm('浏览器刷新：窗口会打开这条订阅链接过验证，通过后自动更新。右上角“返回 JCGo”可以随时取消。')) return;
+          const res = await api('/api/cf-import/start', {url: s.url});
+          if (!res.ok) alert('启动失败：' + res.error);
+        };
+        row.appendChild(b);
+      }
       // 点一行：没用的切过去，正在用的更新它
       row.onclick = async () => {
         if (row.dataset.longPressed) { delete row.dataset.longPressed; return; }
@@ -2422,6 +2444,17 @@ $('importBtn').onclick = async () => {
   delays = {}; health = {};
   refreshStatus(); refreshNodes(); refreshSubs();
   if (res.ok) testHealth();
+};
+
+// 浏览器导入：窗口会导航到订阅链接，用户在里面自己过人机验证，
+// 通过后订阅自动导入、窗口回到主界面；右上角“返回 JCGo”随时取消。
+$('cfImportBtn').onclick = async () => {
+  const u = $('subUrl').value.trim();
+  if (!u) { alert('先粘贴订阅链接'); return; }
+  if (!confirm('浏览器导入：窗口会打开这个订阅链接，你在里面自己过人机验证（点一下验证框就行）。\n\n通过后订阅会自动导入，窗口回到主界面。右上角有个“返回 JCGo”可以随时取消。\n\n如果一直过不去，回来用粘贴订阅的办法导入。')) return;
+  const res = await api('/api/cf-import/start', {url: u});
+  if (!res.ok) alert('浏览器导入启动失败：' + res.error);
+  // 成功后窗口会导航到订阅页，不用再做什么
 };
 
 $('saveSettingsBtn').onclick = async () => {
@@ -3524,6 +3557,13 @@ loadSettings();
 loadI18n(); // v2.3.7：启动时按生效语言（默认跟随系统）取语言包应用界面文案
 refreshStatus(); refreshNodes(); refreshCustomRules(); refreshSubs(); refreshNetLog(); refreshEgress(); refreshAppRoutes(); refreshMitm(); refreshMesh();
 checkClipboard();
+// 浏览器导入回来后报一声结果（导入成功/取消/超时，只报 120 秒内的）
+(async () => {
+  try {
+    const r = await api('/api/cf-import/status', null, 'GET');
+    if (r && r.result && r.result.at && Date.now()/1000 - r.result.at < 120) alert(r.result.message);
+  } catch(e) {}
+})();
 // v2.3.4（O4 省电）：页面切到后台时轮询降频（状态 5 秒、节点 15 秒、连接停掉），
 // 回来再恢复；后台任务合并、少跑空轮询。
 let pollTimers = [];

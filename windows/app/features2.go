@@ -305,6 +305,32 @@ func (a *App) doImportSubscription(rawURL string) (count int, warn string, err e
 	return len(a.proxies), warn, nil
 }
 
+// ================= 浏览器导入订阅（/api/cf-import/* 共用） =================
+
+// doImportSubscriptionBytes 用给定的页面正文导入一条订阅并重启核心。
+// 浏览器过验证拿到的正文走这里；纯 HTTP 拉取的仍走 doImportSubscription。
+func (a *App) doImportSubscriptionBytes(rawURL string, body []byte) (count int, warn string, err error) {
+	a.refreshMu.Lock()
+	defer a.refreshMu.Unlock()
+	wasRunning := a.running
+	if wasRunning {
+		a.powerOff()
+	}
+	if err := a.applySubscriptionBytes(rawURL, body); err != nil {
+		a.lastErr = err.Error()
+		if wasRunning {
+			_, _ = a.powerOnWithFallback()
+		}
+		return 0, "", err
+	}
+	a.lastErr = ""
+	warn, err = a.powerOnWithFallback()
+	if err != nil {
+		return 0, "", err
+	}
+	return len(a.proxies), warn, nil
+}
+
 // ================= 6. 扫码导入订阅/节点（从图片文件识别二维码） =================
 
 func apiQRImport(w http.ResponseWriter, r *http.Request) {

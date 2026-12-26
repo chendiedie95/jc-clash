@@ -36,7 +36,7 @@ for i in $(seq 1 30); do curl -s --max-time 2 $UI/api/status >/dev/null 2>&1 && 
 
 # 0. 静态检查：走 302 跳转拿 tag，不走 GitHub API；验 .sha256
 grep -q "releases/latest" app/appupdate.go; ok $? "检查走 /releases/latest 跳转"
-grep -q "JCClash.exe.sha256" app/appupdate.go; ok $? "下载后对照 JCClash.exe.sha256 验哈希"
+grep -q "JCGO.exe.sha256" app/appupdate.go; ok $? "下载后对照 JCGO.exe.sha256 验哈希"
 grep -q "ErrUseLastResponse" app/appupdate.go; ok $? "拿 302 的 Location，不跟随跳转"
 ! grep -q "api.github.com" app/appupdate.go; ok $? "应用更新不走 GitHub API（不限流）"
 grep -q "release-assets.githubusercontent.com" app/features.go; ok $? "白名单里有 release-assets.githubusercontent.com（发布文件下载跳转用）"
@@ -69,9 +69,9 @@ chk "$R" '点一下安装' "下载成功后提示“点一下安装”（v2.3.7 
 chk "$R" 'releases/tag/v9.9.9' "下载成功后返回 GitHub release 页链接（用当前 tag，不写死版本）"
 R=$(curl -s --max-time 5 $UI/api/app-update/progress)
 chk "$R" '点一下安装' "下载进度里也有“点一下安装”提示"
-PEND=/tmp/mctest-home3/.config/jcclash/update/JCClash.exe.new
-[ -f "$PEND" ]; ok $? "待安装文件 JCClash.exe.new 已保存"
-WANT=$(curl -s --max-time 10 http://127.0.0.1:18091/releases/download/v9.9.9/JCClash.exe.sha256 | awk '{print $1}')
+PEND=/tmp/mctest-home3/.config/jcclash/update/JCGO.exe.new
+[ -f "$PEND" ]; ok $? "待安装文件 JCGO.exe.new 已保存"
+WANT=$(curl -s --max-time 10 http://127.0.0.1:18091/releases/download/v9.9.9/JCGO.exe.sha256 | awk '{print $1}')
 GOT=$(sha256sum "$PEND" | awk '{print $1}')
 [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]; ok $? "待安装文件哈希与 .sha256 一致"
 grep -q '"version":"v9.9.9"' /tmp/mctest-home3/.config/jcclash/update/pending.json; ok $? "待安装记录 pending.json 里是 v9.9.9"

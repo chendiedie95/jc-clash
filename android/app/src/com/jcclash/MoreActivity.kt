@@ -268,7 +268,7 @@ class MoreActivity : Activity() {
                 if (map != null && !CoreChoice.isEligible(map)) {
                     toast(
                         "当前节点不支持自研核：" + CoreChoice.explainIneligible(map) +
-                            "，仍用默认核心；选一个 VLESS+Reality 节点后自动切过去"
+                            "，仍用默认核心；选一个自研核支持的节点后自动切过去"
                     )
                 } else {
                     toast("已选自研核")
@@ -442,6 +442,18 @@ class MoreActivity : Activity() {
         val btnCoreDownload = findViewById<Button>(R.id.btn_core_download)
         var pendingCoreTag: String? = null
         var pendingCoreSha: String? = null
+        /** 是否有 Tailscale 节点：有就不能更新官方核心——官方发布
+         *  的 AAR 编译时带了 no_tailscale，换上去 Tailscale 节点
+         *  就用不了了；内置的这份是重编过、带 Tailscale 的。 */
+        fun hasTailscaleNode(): Boolean {
+            val subs = SubStore.list(prefs)
+            for (i in subs.indices) {
+                for (p in SubStore.proxiesAt(filesDir, i)) {
+                    if (p["type"]?.toString()?.trim()?.lowercase() == "tailscale") return true
+                }
+            }
+            return false
+        }
         fun refreshCoreVersion() {
             // 界面上不露核心名和版本号：只写已安装；有新版待启用也不写版本号
             val sb = StringBuilder("当前核心：已安装")
@@ -452,6 +464,10 @@ class MoreActivity : Activity() {
         }
         refreshCoreVersion()
         btnCoreCheck.setOnClickListener {
+            if (hasTailscaleNode()) {
+                tvCoreResult.text = "你有 Tailscale 节点：官方核心不带 Tailscale 支持，更新会让它用不了，已跳过检查"
+                return@setOnClickListener
+            }
             tvCoreResult.text = "正在检查…"
             btnCoreCheck.isEnabled = false
             CoreUpdateRunner.check(filesDir) { r ->

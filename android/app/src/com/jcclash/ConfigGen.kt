@@ -257,7 +257,31 @@ class ConfigGen private constructor() {
                     effectiveProxies.add(copy)
                 }
             }
-            cfg["proxies"] = ArrayList(effectiveProxies)
+            // v2.4.2：Tailscale 节点补 state-dir（tsnet 状态目录）。
+            // 不填时核心默认用 home 目录下的 tailscale；两个 Tailscale
+            // 节点共用一个 state-dir 会互相顶掉（同一个节点身份），
+            // 所以缺的按顺序补 tailscale、tailscale-2、…；相对路径由
+            // 核心按 home 目录解析，落在 App 私有目录里；用户自己
+            // 写了 state-dir 的不动。注意：这里不改 effectiveProxies
+            // 原列表，只改最终进配置的那份。
+            val tsProxies = ArrayList<Map<String, Any?>>(effectiveProxies.size)
+            var tsCount = 0
+            for (p in effectiveProxies) {
+                if (p["type"]?.toString()?.trim()?.lowercase() != "tailscale") {
+                    tsProxies.add(p)
+                    continue
+                }
+                val sd = p["state-dir"]?.toString()?.trim()
+                if (!sd.isNullOrEmpty()) {
+                    tsProxies.add(p)
+                    continue
+                }
+                tsCount++
+                val copy = LinkedHashMap<String, Any?>(p)
+                copy["state-dir"] = if (tsCount == 1) "tailscale" else "tailscale-$tsCount"
+                tsProxies.add(copy)
+            }
+            cfg["proxies"] = ArrayList(tsProxies)
 
             // 自动选择：url-test 组，每 5 分钟测一次，容差 50ms
             val auto = LinkedHashMap<String, Any?>()

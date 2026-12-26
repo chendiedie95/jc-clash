@@ -177,6 +177,11 @@ object JcCoreComboTest {
         uuid = "00000000-0000-0000-0000-000000000000", tls = false
     )
 
+    // 自研核不会的协议：socks5 不进准入表，选中它应回落默认核心
+    private fun nodeSocks() = CoreNode(
+        type = "socks5", name = "节点D", server = "127.0.0.1", port = 1080
+    )
+
     private fun testConfig(homeDir: String) = CoreConfig(
         nodes = listOf(nodeA(), nodeB()), selectedNode = "节点A",
         mode = CoreMode.RULE, homeDir = homeDir
@@ -242,13 +247,15 @@ object JcCoreComboTest {
         }
 
         // ---- 工厂选择 ----
-        val nodes = listOf(nodeA(), nodeB(), nodeVmess())
+        val nodes = listOf(nodeA(), nodeB(), nodeVmess(), nodeSocks())
         val fakePortForFactory = FakePort()
         CoreFactory.engineSupplier = { JcCore(fakePortForFactory) }
         try {
             val combo = CoreFactory.create("jc-core", "节点A", nodes)
             check(combo is JcCoreCombo, "自研核 + 适用节点应返回组合适配器")
-            check(CoreFactory.create("jc-core", "节点C", nodes) === MihomoCore, "不适用节点应回落默认核心")
+            // 2.5d 起 VMess 也适用自研核，节点C 不再回落；回落的例子改用 socks5 节点D
+            check(CoreFactory.create("jc-core", "节点C", nodes) is JcCoreCombo, "vmess 适用节点应返回组合适配器")
+            check(CoreFactory.create("jc-core", "节点D", nodes) === MihomoCore, "不适用节点应回落默认核心")
             check(CoreFactory.create("jc-core", "自动选择", nodes) === MihomoCore, "自动选择应回落默认核心")
             check(CoreFactory.create("jc-core", "不存在", nodes) === MihomoCore, "节点不在表里应回落默认核心")
             check(CoreFactory.create("mihomo", "节点A", nodes) === MihomoCore, "默认核心选择应返回默认核心")

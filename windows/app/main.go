@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.4.1"
+	appVersion      = "2.5.0"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -67,6 +67,11 @@ type SubEntry struct {
 	NodeCount     int    `json:"node_count"`
 	LastUpdatedAt int64  `json:"last_updated_at"`
 	UserInfo      string `json:"userinfo"`
+	// v2.4.1-cf-test：浏览器导入的订阅——服务器要过 Cloudflare 人机验证，
+	// 纯 HTTP 拉不到；cookie 存在 WebView2 自己的 profile 里，App 不存、不读。
+	BrowserImport bool `json:"browser_import,omitempty"`
+	// NeedsReverify：上次纯 HTTP 拉取撞上 403，cookie 可能失效，需重新验证。
+	NeedsReverify bool `json:"needs_reverify,omitempty"`
 }
 
 // CustomRule 自定义分流：程序（PROCESS-NAME）或网站（DOMAIN-SUFFIX）走直连/代理/拦截
@@ -524,6 +529,10 @@ func main() {
 	mux.HandleFunc("/api/app-update", apiAppUpdate)
 	mux.HandleFunc("/api/app-update/progress", apiAppUpdateProgress)
 	mux.HandleFunc("/api/qr-import", apiQRImport)
+	mux.HandleFunc("/api/cf-import/start", apiCFImportStart)
+	mux.HandleFunc("/api/cf-import/text", apiCFImportText)
+	mux.HandleFunc("/api/cf-import/cancel", apiCFImportCancel)
+	mux.HandleFunc("/api/cf-import/status", apiCFImportStatus)
 	mux.HandleFunc("/api/stability", apiStability)
 	mux.HandleFunc("/api/node-traffic", apiNodeTraffic)
 	mux.HandleFunc("/api/traffic/days", apiTrafficDays)
@@ -819,12 +828,20 @@ func fetchSubscription(rawURL string) ([]interface{}, []string, string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		// 403：浏览器导入的订阅撞上验证拦截（cookie 失效）时，记一笔
+		// “需重新验证”，界面给一键回浏览器验证的入口；同时把错误说清，
+		// 别只报一个光秃秃的 HTTP 403。
+		if resp.StatusCode == 403 && noteCFBlocked(rawURL) {
+			return nil, nil, "", fmt.Errorf("订阅地址返回 HTTP 403（Cloudflare 验证拦截，请用浏览器重新验证）")
+		}
 		return nil, nil, "", fmt.Errorf("订阅地址返回 HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
 		return nil, nil, "", err
 	}
+	// 拉到了就清掉“需重新验证”（之前 403 记的）。
+	clearCFBlocked(rawURL)
 	// subscription-userinfo 头：剩余流量/到期日（服务器不给就是空串，下拉菜单不显示那段）
 	userInfo := resp.Header.Get("subscription-userinfo")
 	proxies, names, err := parseSubscriptionBytes(body)
@@ -1933,6 +1950,26 @@ func (a *App) applySubscription(rawURL string) error {
 	if err != nil {
 		return err
 	}
+	return a.applyParsedSubscription(rawURL, proxies, names, userInfo, false)
+}
+
+// applySubscriptionBytes 不走 HTTP，直接用给定的正文（浏览器导入的页面正文）
+// 解析并写入核心配置。browser=true 时把这条订阅记成“浏览器导入”。
+func (a *App) applySubscriptionBytes(rawURL string, body []byte) error {
+	if rawURL == scannedSubURL {
+		return fmt.Errorf("扫码订阅不能走浏览器导入")
+	}
+	proxies, names, err := parseSubscriptionBytes(body)
+	if err != nil {
+		return err
+	}
+	// 浏览器拿到的正文没有 subscription-userinfo 头，流量信息留空。
+	return a.applyParsedSubscription(rawURL, proxies, names, "", true)
+}
+
+// applyParsedSubscription 把已解析好的节点写入核心配置并更新状态。
+// browser=true 表示这条订阅是浏览器导入的（服务器要过人机验证）。
+func (a *App) applyParsedSubscription(rawURL string, proxies []interface{}, names []string, userInfo string, browser bool) error {
 	// 0 节点防御：解析器本应先报错，但空节点绝不能走到下面的 names[0]。
 	if len(names) == 0 {
 		return fmt.Errorf("这个订阅里没有可用的节点")
@@ -1959,6 +1996,9 @@ func (a *App) applySubscription(rawURL string) error {
 	a.state.SubscriptionURL = rawURL
 	a.state.Aggregated = false
 	a.upsertSubscription(rawURL)
+	if browser {
+		a.markSubBrowserLocked(rawURL)
+	}
 	a.recordSubMetaLocked(rawURL, len(names), userInfo)
 	a.state.LastUpdatedAt = time.Now().Unix()
 	a.state.SelectedNode = sel
@@ -1966,6 +2006,18 @@ func (a *App) applySubscription(rawURL string) error {
 	a.saveState()
 	logger.Printf("订阅已导入：%d 个节点", len(names))
 	return nil
+}
+
+// markSubBrowserLocked 把一条已入库的订阅记成“浏览器导入”，并清掉
+// “需重新验证”。调用方需持有 a.mu。
+func (a *App) markSubBrowserLocked(rawURL string) {
+	for i := range a.state.Subscriptions {
+		if a.state.Subscriptions[i].URL == rawURL {
+			a.state.Subscriptions[i].BrowserImport = true
+			a.state.Subscriptions[i].NeedsReverify = false
+			return
+		}
+	}
 }
 
 // recordSubMetaLocked 记一条订阅的下拉菜单展示信息（节点数、上次更新、流量头）。
@@ -3178,7 +3230,7 @@ func apiTun(w http.ResponseWriter, r *http.Request) {
 			app.state.TunEnabled = false
 			app.mu.Unlock()
 			app.saveState()
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "没有拿到管理员权限（" + err.Error() + "）：也可以先退出，再右键 JCClash.exe 选择“以管理员身份运行”，然后再开启 TUN。"})
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "没有拿到管理员权限（" + err.Error() + "）：也可以先退出，再右键 JCGO.exe 选择“以管理员身份运行”，然后再开启 TUN。"})
 			return
 		}
 		logger.Println("已请求管理员权限，旧进程即将退出，由新进程接管")

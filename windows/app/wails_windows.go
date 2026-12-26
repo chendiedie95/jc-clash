@@ -38,6 +38,8 @@ const wailsMode = true
 
 // runDesktop 启动原生窗口（Windows 上阻塞到退出；托盘在 OnStartup 里起）。
 func runDesktop(mux *http.ServeMux) {
+	// 浏览器导入用主窗口的 WebView2（见 cfimport.go 的评估结论）。
+	cfNav = wailsCFNavigator{}
 	err := wails.Run(&options.App{
 		Title:     "JCGo",
 		Width:     1120,
@@ -50,6 +52,11 @@ func runDesktop(mux *http.ServeMux) {
 		},
 		// 关窗口只隐藏到托盘，不退出（和原来“关掉浏览器窗口不退出”一致）
 		HideWindowOnClose: true,
+		// 每次导航完成都调：浏览器导入进行中时，给当前页重注 watcher 脚本
+		// （验证页会多次跳转，每次都要重注；脚本自己有幂等保护）。
+		OnDomReady: func(ctx context.Context) {
+			cfImportOnDomReady()
+		},
 		OnStartup: func(ctx context.Context) {
 			wailsCtx = ctx
 			go startTrayAsync()
@@ -65,8 +72,12 @@ func runDesktop(mux *http.ServeMux) {
 }
 
 // wailsShowWindow 把窗口显示出来（托盘“打开界面”用；窗口已在前台时就是聚焦）。
+// 浏览器导入进行中时，点它等于“回来”：取消本次导入、回到主界面。
 func wailsShowWindow() {
 	if wailsCtx != nil {
+		if cfCancelActiveSession() {
+			runtime.WindowReloadApp(wailsCtx)
+		}
 		runtime.WindowShow(wailsCtx)
 		runtime.WindowUnminimise(wailsCtx)
 	}

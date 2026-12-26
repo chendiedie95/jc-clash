@@ -62,7 +62,13 @@ class SubUpdateService : Service() {
                 finish(result)
                 return
             }
-            val dl = SubFetcher.downloadDetailed(url)
+            val dl = run {
+                // 浏览器导入过的订阅：自动刷新时带上存的验证 Cookie。
+                val host = BrowserSubImport.hostOf(url)
+                val cookie = if (host == null) null
+                    else CfCookieStore(this).get(host)
+                SubFetcher.downloadDetailed(url, cookie)
+            }
             val yaml = dl.body
             val parsed = SubParser.parse(yaml)
             if (parsed.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
@@ -141,12 +147,29 @@ class SubUpdateService : Service() {
                 if (parsed.skipped.isEmpty()) "" else "（跳过 " + parsed.skipped.size + " 个）" +
                 if (restartSkipped) "（代理已停，不再重开）" else ""
         } catch (e: Exception) {
-            result = "自动更新订阅失败：" + (e.message ?: e.toString())
-            // 订阅拉取失败提醒：一天同一个订阅最多报一次（带订阅名 + 原因）
-            //（prefs 只在 try 里声明，这里重新取一份）
-            notifySubFailure(
-                getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE), e
+            // 403 + 曾用浏览器 Cookie = 验证过期：清掉旧 Cookie，
+            // 通知里直接写让用户去浏览器导入重新验证（不在后台
+            // 悄悄重试，重试多少次都是 403）。
+            val host = BrowserSubImport.hostOf(
+                getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE)
+                    .getString("sub_url", null)
             )
+            val hadCookie = host != null && CfCookieStore(this).has(host)
+            if (hadCookie && BrowserSubImport.isExpiredAuthError(e.message)) {
+                CfCookieStore(this).remove(host!!)
+                result = "自动更新订阅失败：验证已过期，请打开 App 用浏览器导入重新验证"
+                notifySubFailure(
+                    getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE),
+                    e, "验证已过期，请用浏览器导入重新验证"
+                )
+            } else {
+                result = "自动更新订阅失败：" + (e.message ?: e.toString())
+                // 订阅拉取失败提醒：一天同一个订阅最多报一次（带订阅名 + 原因）
+                //（prefs 只在 try 里声明，这里重新取一份）
+                notifySubFailure(
+                    getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE), e
+                )
+            }
         }
         finish(result)
     }
@@ -154,13 +177,18 @@ class SubUpdateService : Service() {
     /**
      * 订阅拉取失败提醒：原因按错误信息分类（401 / 404 / 解析失败等），
      * 一天同一个订阅最多报一次；已经报过的当天不再刷屏。
+     * overrideMessage 不空时用它当原因（验证过期那条专用）。
      */
-    private fun notifySubFailure(prefs: SharedPreferences, e: Exception) {
+    private fun notifySubFailure(
+        prefs: SharedPreferences, e: Exception, overrideMessage: String? = null
+    ) {
         val url = prefs.getString("sub_url", null)
         val idx = SubStore.currentIndex(prefs)
         val subs = SubStore.list(prefs)
         val name = if (idx in subs.indices) subs[idx].name else null
-        SubFailureNotifier.reportFailure(this, name, url, e.message)
+        SubFailureNotifier.reportFailure(
+            this, name, url, overrideMessage ?: e.message
+        )
     }
 
     /** 拉成功了：今天的失败提醒标记清掉，下次失败重新报。 */

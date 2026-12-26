@@ -89,10 +89,10 @@ object AppUpdateTest {
         )
         check(
             AppUpdate.apkUrl("v2.3") ==
-                "https://github.com/chendiedie95/jc-clash/releases/download/v2.3/jc-clash-release.apk",
+                "https://github.com/chendiedie95/jc-clash/releases/download/v2.3/JCGO.apk",
             "应用更新：APK 下载地址"
         )
-        check(AppUpdate.APK_NAME == "jc-clash-release.apk", "应用更新：APK 文件名")
+        check(AppUpdate.APK_NAME == "JCGO.apk", "应用更新：APK 文件名")
     }
 
     // ---- 签名证书 SHA-256（已知向量） ----
@@ -206,12 +206,12 @@ object AppUpdateTest {
     private fun testDownloadSources() {
         check(
             AppUpdate.jsdelivrUrl("v2.3") ==
-                "https://cdn.jsdelivr.net/gh/chendiedie95/jc-clash-releases@v2.3/jc-clash-release.apk",
+                "https://cdn.jsdelivr.net/gh/chendiedie95/jc-clash-releases@v2.3/JCGO.apk",
             "应用更新：jsDelivr APK 地址（tag 进版本号）"
         )
         check(AppUpdate.JSDELIVR_HOST == "cdn.jsdelivr.net", "应用更新：jsDelivr host")
         check(
-            AppUpdate.OWN_APK_URL == "https://jian.loc.cc/jc-clash-release.apk",
+            AppUpdate.OWN_APK_URL == "https://jian.loc.cc/JCGO.apk",
             "应用更新：自己域名 APK 直链"
         )
         check(AppUpdate.OWN_HOST == "jian.loc.cc", "应用更新：自己域名 host")

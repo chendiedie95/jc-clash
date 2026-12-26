@@ -93,6 +93,34 @@ class CoreNode(
     @JvmField val realityPublicKey: String = "",
     /** Reality short-id（仅 VLESS + Reality 节点）。 */
     @JvmField val realityShortId: String = "",
+    /** Basic 鉴权用户名（仅 TrustTunnel 节点）。 */
+    @JvmField val username: String = "",
+    /** TrustTunnel client_random 派生鉴权 key（仅 TT 节点，hex 字符串；空 = 不派生）。 */
+    @JvmField val clientRandomAuthKey: String = "",
+    /** 加密方式（仅 SS / VMess 节点）。 */
+    @JvmField val cipher: String = "",
+    /** VMess alterId（仅 VMess 节点，自研核只认 0）。 */
+    @JvmField val alterId: Int = 0,
+    /** TUIC 拥塞控制（仅 TUIC 节点，自研核只认 cubic / new_reno）。 */
+    @JvmField val congestionControl: String = "",
+    /** TUIC UDP 中继模式（仅 TUIC 节点，自研核只认 native）。 */
+    @JvmField val udpRelayMode: String = "",
+    /** TUIC 0-RTT（仅 TUIC 节点）。 */
+    @JvmField val zeroRTT: Boolean = false,
+    /** 跳过证书校验（Trojan / VMess+TLS / TUIC / Hy2 / TT 自签测试用）。 */
+    @JvmField val skipCertVerify: Boolean = false,
+    /** Hy2 混淆类型（仅 Hy2 节点："" 或 "salamander"）。 */
+    @JvmField val obfsType: String = "",
+    /** Hy2 salamander 混淆密码（仅 Hy2 节点）。 */
+    @JvmField val obfsPassword: String = "",
+    /** Hy2 跳跃端口范围（仅 Hy2 节点，如 "20000-50000"；空 = 不跳跃）。 */
+    @JvmField val hopPorts: String = "",
+    /** Hy2 跳跃间隔秒数（仅 Hy2 节点；0 = 默认 60）。 */
+    @JvmField val hopIntervalSeconds: Int = 0,
+    /** Hy2 上行带宽上限（仅 Hy2 节点，字节/秒；0 = 不设置、服务端说了算）。 */
+    @JvmField val upBandwidthBps: Long = 0,
+    /** Hy2 下行带宽上限（仅 Hy2 节点，字节/秒；0 = 不设置）。 */
+    @JvmField val downBandwidthBps: Long = 0,
     /** 其他协议字段（cipher / alterId / sni / udp …）原样透传，适配器按需取。 */
     @JvmField val raw: Map<String, Any?> = emptyMap()
 ) {
@@ -114,6 +142,9 @@ class CoreNode(
                 is String -> if (alpnRaw.isEmpty()) emptyList() else listOf(alpnRaw)
                 else -> emptyList()
             }
+            // SNI：订阅 map 里 Hy2 / TT 用 "sni"，其余协议用 "servername"。
+            val serverName = map["servername"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: map["sni"]?.toString()?.trim() ?: ""
             return CoreNode(
                 type = map["type"]?.toString()?.lowercase()?.trim() ?: "",
                 name = name,
@@ -126,15 +157,108 @@ class CoreNode(
                     is String -> t.equals("true", ignoreCase = true)
                     else -> false
                 },
-                serverName = map["servername"]?.toString() ?: "",
+                serverName = serverName,
                 fingerprint = map["fingerprint"]?.toString() ?: "",
                 alpn = alpn,
                 flow = map["flow"]?.toString()?.trim() ?: "",
                 network = map["network"]?.toString()?.trim() ?: "",
                 realityPublicKey = realityOpts?.get("public-key")?.toString() ?: "",
                 realityShortId = realityOpts?.get("short-id")?.toString() ?: "",
+                username = map["username"]?.toString() ?: "",
+                clientRandomAuthKey = map["client-random-auth-key"]?.toString()?.trim()
+                    ?: map["client_random_auth_key"]?.toString()?.trim() ?: "",
+                cipher = map["cipher"]?.toString()?.trim() ?: "",
+                alterId = toInt(map["alterId"]),
+                congestionControl = map["congestion-controller"]?.toString()?.trim() ?: "",
+                udpRelayMode = map["udp-relay-mode"]?.toString()?.trim() ?: "",
+                zeroRTT = toBool(map["zero-rtt"]),
+                skipCertVerify = toBool(map["skip-cert-verify"]),
+                obfsType = map["obfs"]?.toString()?.trim() ?: "",
+                obfsPassword = map["obfs-password"]?.toString() ?: "",
+                hopPorts = map["ports"]?.toString()?.trim() ?: "",
+                hopIntervalSeconds = parseHopInterval(map["hop-interval"]),
+                upBandwidthBps = parseBandwidth(map["up"]),
+                downBandwidthBps = parseBandwidth(map["down"]),
                 raw = map
             )
+        }
+
+        /** map 值转 Int：数字直取，字符串解析，解析失败返回 0（缺字段）。 */
+        private fun toInt(v: Any?): Int {
+            return when (v) {
+                is Number -> v.toInt()
+                is String -> v.trim().toIntOrNull() ?: 0
+                else -> 0
+            }
+        }
+
+        /** map 值转 Boolean：布尔直取，字符串认 "true"/"1"。 */
+        private fun toBool(v: Any?): Boolean {
+            return when (v) {
+                is Boolean -> v
+                is String -> v.equals("true", ignoreCase = true) || v == "1"
+                is Number -> v.toInt() != 0
+                else -> false
+            }
+        }
+
+        /** hop-interval 解析：数字是秒数，字符串认 "60s" / "60"，解析失败返回 0（默认 60）。 */
+        private fun parseHopInterval(v: Any?): Int {
+            return when (v) {
+                is Number -> v.toInt()
+                is String -> v.trim().removeSuffix("s").removeSuffix("S").toIntOrNull() ?: 0
+                else -> 0
+            }
+        }
+
+        /**
+         * Hy2 up / down 带宽解析，返回字节/秒（与 Windows 端 parseBandwidth、
+         * Go 侧 coreapi.Node.UpBandwidthBps / DownBandwidthBps 同一份语义）：
+         * 数字直取（就是字节/秒）；字符串认 "100 Mbps" / "10 MB/s" /
+         * "1.5 Gbps" / "1024"（裸数字 = 字节/秒）；解析失败返回 0（缺字段）。
+         * 带 bps 后缀的按比特算（除以 8），不带 bps 的按字节算；
+         * K/M/G/T 按 1000 进，Ki/Mi/Gi/Ti 按 1024 进；单位不区分大小写，
+         * 所以 "MBps" 与 "Mbps" 无法区分、一律按比特算，要写字节就用 "MB/s"。
+         * 负数原样返回，由 Go 侧 ValidateNode 拒掉（App 侧准入也判不适用）。
+         */
+        private fun parseBandwidth(v: Any?): Long {
+            return when (v) {
+                is Number -> v.toLong()
+                is String -> parseBandwidthString(v.trim())
+                else -> 0L
+            }
+        }
+
+        private fun parseBandwidthString(s: String): Long {
+            if (s.isEmpty()) return 0L
+            var i = 0
+            while (i < s.length && (s[i].isDigit() || s[i] == '.' || s[i] == '-' || s[i] == '+')) i++
+            if (i == 0) return 0L
+            val num = s.substring(0, i).toDoubleOrNull() ?: return 0L
+            val unit = s.substring(i).trim().lowercase().removeSuffix("/s")
+            var mult = 1.0
+            var isBits = false
+            when (unit) {
+                "", "b" -> {}
+                "kb" -> mult = 1e3
+                "mb" -> mult = 1e6
+                "gb" -> mult = 1e9
+                "tb" -> mult = 1e12
+                "kib" -> mult = 1024.0
+                "mib" -> mult = 1024.0 * 1024
+                "gib" -> mult = 1024.0 * 1024 * 1024
+                "tib" -> mult = 1024.0 * 1024 * 1024 * 1024
+                "bps", "bit", "bits" -> isBits = true
+                "kbps", "kbit", "kbits" -> { mult = 1e3; isBits = true }
+                "mbps", "mbit", "mbits" -> { mult = 1e6; isBits = true }
+                "gbps", "gbit", "gbits" -> { mult = 1e9; isBits = true }
+                "tbps", "tbit", "tbits" -> { mult = 1e12; isBits = true }
+                else -> return 0L
+            }
+            var value = num * mult
+            if (isBits) value /= 8.0
+            if (value >= 9.22e18) return Long.MAX_VALUE
+            return value.toLong()
         }
     }
 }
@@ -151,6 +275,141 @@ fun isVlessReality(n: CoreNode): Boolean {
     if (n.flow.isNotEmpty() && n.flow != "xtls-r-vision" && n.flow != "xtls-rprx-vision") return false
     if (n.network.isNotEmpty() && n.network != "tcp") return false
     return true
+}
+
+/**
+ * 自研核的准入判定（全协议，与 Go 侧 `config.ValidateNode` 同义，
+ * 2026-12-26 从仅 VLESS 扩到 9 个协议；App 侧镜像只做字段级判定，
+ * 边界情况（如跳跃范围格式、2022 PSK 长度）以 Go 侧校验为准，
+ * JcCore 启动时还会再查一遍，不适用回 ErrNodeNotEligible）。
+ */
+fun isJcCoreEligible(n: CoreNode): Boolean {
+    if (n.name.isEmpty() || n.server.isEmpty()) return false
+    if (n.port < 1 || n.port > 65535) return false
+    return when (n.type.lowercase()) {
+        "vless" -> isVlessReality(n)
+        "trojan" -> n.password.isNotEmpty() && n.tls &&
+            (n.network.isEmpty() || n.network == "tcp")
+        "ss", "shadowsocks" -> n.password.isNotEmpty() && isSupportedSsCipher(n.cipher)
+        "vmess" -> n.uuid.isNotEmpty() && n.alterId == 0 &&
+            (n.cipher.isEmpty() || n.cipher == "auto" || n.cipher == "aes-128-gcm" || n.cipher == "chacha20-poly1305") &&
+            (n.network.isEmpty() || n.network == "tcp")
+        "tuic" -> n.uuid.isNotEmpty() && n.password.isNotEmpty() &&
+            (n.congestionControl.isEmpty() || n.congestionControl == "cubic" || n.congestionControl == "new_reno") &&
+            (n.udpRelayMode.isEmpty() || n.udpRelayMode == "native")
+        "anytls" -> n.password.isNotEmpty()
+        "hysteria2" -> n.password.isNotEmpty() && isValidHy2Obfs(n) &&
+            isValidHopPorts(n.hopPorts) &&
+            (n.hopIntervalSeconds == 0 || n.hopIntervalSeconds >= 5) &&
+            n.upBandwidthBps >= 0 && n.downBandwidthBps >= 0 &&
+            (n.alpn.isEmpty() || n.alpn.any { it.trim() == "h3" })
+        "trusttunnel" -> n.username.isNotEmpty() && n.password.isNotEmpty() &&
+            n.serverName.isNotEmpty() &&
+            (n.network.isEmpty() || n.network == "tcp" || n.network == "udp") &&
+            (n.fingerprint.isEmpty() || n.fingerprint.lowercase() in setOf("chrome", "chrome133", "firefox", "safari")) &&
+            (n.alpn.isEmpty() || n.alpn.any { it.trim() == "h2" || it.trim() == "h3" }) &&
+            // 显式 h3 + client_random key 不适用（QUIC TLS 没有注入点；auto + key 允许）。
+            !(n.clientRandomAuthKey.isNotEmpty() && n.alpn.any { it.trim() == "h3" } && n.alpn.none { it.trim() == "h2" })
+        else -> false
+    }
+}
+
+private fun isSupportedSsCipher(cipher: String): Boolean {
+    return cipher in setOf(
+        "aes-128-gcm", "aes-192-gcm", "aes-256-gcm", "chacha20-ietf-poly1305",
+        "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm"
+    )
+}
+
+private fun isValidHy2Obfs(n: CoreNode): Boolean {
+    val t = n.obfsType.trim().lowercase()
+    if (t != "" && t != "salamander") return false
+    if (t == "salamander" && (n.obfsPassword.isEmpty() || n.obfsPassword.length < 4)) return false
+    if (t == "" && n.obfsPassword.isNotEmpty()) return false
+    return true
+}
+
+/** 跳跃范围轻量校验：逗号分隔的单端口或 start-end 区间，端口须 1–65535；空 = 不跳跃。 */
+private fun isValidHopPorts(hopPorts: String): Boolean {
+    if (hopPorts.isBlank()) return true
+    val s = hopPorts.trim()
+    if (s == "all" || s == "*") return false
+    for (part in s.split(",")) {
+        val p = part.trim()
+        if (p.isEmpty()) return false
+        if (p.contains("-")) {
+            val bounds = p.split("-")
+            if (bounds.size != 2) return false
+            val a = bounds[0].trim().toIntOrNull() ?: return false
+            val b = bounds[1].trim().toIntOrNull() ?: return false
+            if (a < 1 || a > 65535 || b < 1 || b > 65535) return false
+        } else {
+            val v = p.toIntOrNull() ?: return false
+            if (v < 1 || v > 65535) return false
+        }
+    }
+    return true
+}
+
+/**
+ * 不适用时的一句话原因（与 Go 侧 `config.ExplainIneligible` 同义，
+ * 先报最先不满足的一项；适用时返回 ""）。
+ */
+fun explainJcCoreIneligible(n: CoreNode): String {
+    if (n.name.isEmpty() || n.server.isEmpty() || n.port < 1 || n.port > 65535) return "节点配置不完整"
+    return when (n.type.lowercase()) {
+        "vless" -> when {
+            !n.tls -> "没有开 TLS"
+            n.realityPublicKey.isBlank() -> "没有 Reality 公钥"
+            n.realityShortId.isBlank() -> "没有 Reality short-id"
+            n.flow.isNotEmpty() && n.flow != "xtls-r-vision" && n.flow != "xtls-rprx-vision" -> "不支持该 flow"
+            n.network.isNotEmpty() && n.network != "tcp" -> "不支持该传输层"
+            else -> ""
+        }
+        "trojan" -> when {
+            n.password.isEmpty() -> "没有填密码"
+            !n.tls -> "Trojan 必须开 TLS"
+            n.network.isNotEmpty() && n.network != "tcp" -> "只支持 tcp"
+            else -> ""
+        }
+        "ss", "shadowsocks" -> when {
+            n.cipher.isEmpty() -> "没有填加密方式"
+            n.password.isEmpty() -> "没有填密码"
+            !isSupportedSsCipher(n.cipher) -> "节点配置不符合要求"
+            else -> ""
+        }
+        "vmess" -> when {
+            n.uuid.isEmpty() -> "没有填 UUID"
+            !isJcCoreEligible(n) -> "节点配置不符合要求"
+            else -> ""
+        }
+        "tuic" -> when {
+            n.uuid.isEmpty() -> "没有填 UUID"
+            n.password.isEmpty() -> "没有填密码"
+            !isJcCoreEligible(n) -> "节点配置不符合要求"
+            else -> ""
+        }
+        "anytls" -> when {
+            n.password.isEmpty() -> "没有填密码"
+            !isJcCoreEligible(n) -> "节点配置不符合要求"
+            else -> ""
+        }
+        "hysteria2" -> when {
+            n.password.isEmpty() -> "没有填密码"
+            !isJcCoreEligible(n) -> "节点配置不符合要求"
+            else -> ""
+        }
+        "trusttunnel" -> when {
+            n.username.isEmpty() -> "没有填用户名"
+            n.password.isEmpty() -> "没有填密码"
+            n.serverName.isEmpty() -> "没有填 SNI"
+            n.clientRandomAuthKey.isNotEmpty() && n.alpn.any { it.trim() == "h3" } && n.alpn.none { it.trim() == "h2" } -> "client_random 鉴权要用 HTTP/2，不能只走 HTTP/3"
+            !isJcCoreEligible(n) -> "节点配置不符合要求"
+            else -> ""
+        }
+        "" -> "没有填类型"
+        else -> "不支持该协议类型"
+    }
 }
 
 /** 一次 ApplyConfig / Start 的全部输入。 */

@@ -20,14 +20,17 @@ object CoreChoiceTest {
         shortId: String = "PLACEHOLDER_ID",
         flow: String = "xtls-r-vision",
         network: String = "tcp",
-        name: String = "测试节点-A"
+        name: String = "测试节点-A",
+        uuid: String = "PLACEHOLDER_UUID",
+        alterId: Int = 0
     ): Map<String, Any?> {
         val m = LinkedHashMap<String, Any?>()
         m["name"] = name
         m["type"] = type
         m["server"] = "10.0.0.1"
         m["port"] = 443
-        m["uuid"] = "PLACEHOLDER_UUID"
+        m["uuid"] = uuid
+        m["alterId"] = alterId
         m["tls"] = tls
         m["flow"] = flow
         m["network"] = network
@@ -50,11 +53,16 @@ object CoreChoiceTest {
             CoreChoice.isEligible(realityNode(flow = "xtls-rprx-vision")),
             "xtls-rprx-vision 应适用"
         )
+        // 2.5d 起自研核已会 VMess（uuid + alterId 0 + tcp 才适用）
+        check(CoreChoice.isEligible(realityNode(type = "vmess")), "vmess（uuid + alterId 0 + tcp）应适用")
         // ---- 判定：不通过的组合 ----
         check(!CoreChoice.isEligible(realityNode(publicKey = "")), "缺 Reality 公钥不应适用")
         check(!CoreChoice.isEligible(realityNode(shortId = "")), "缺 Reality short-id 不应适用")
         check(!CoreChoice.isEligible(realityNode(tls = false)), "没开 TLS 不应适用")
-        check(!CoreChoice.isEligible(realityNode(type = "vmess")), "vmess 不应适用")
+        check(!CoreChoice.isEligible(realityNode(type = "vmess", uuid = "")), "vmess 没 uuid 不应适用")
+        check(!CoreChoice.isEligible(realityNode(type = "vmess", alterId = 1)), "vmess alterId 非 0 不应适用")
+        check(!CoreChoice.isEligible(realityNode(type = "vmess", network = "ws")), "vmess 走 ws 不应适用")
+        check(!CoreChoice.isEligible(realityNode(type = "tailscale")), "tailscale 走 mihomo，不进自研核")
         check(!CoreChoice.isEligible(realityNode(type = "trojan")), "trojan 不应适用")
         check(!CoreChoice.isEligible(realityNode(type = "ss")), "ss 不应适用")
         check(!CoreChoice.isEligible(realityNode(type = "hysteria2")), "hysteria2 不应适用")
@@ -67,8 +75,8 @@ object CoreChoiceTest {
 
         // ---- 原因文案：非空且含关键词 ----
         check(
-            CoreChoice.explainIneligible(realityNode(type = "vmess")).contains("VLESS"),
-            "vmess 的原因应提到 VLESS"
+            CoreChoice.explainIneligible(realityNode(type = "vmess", uuid = "")).contains("UUID"),
+            "没 uuid 的 vmess 原因应提到 UUID"
         )
         check(
             CoreChoice.explainIneligible(realityNode(tls = false)).contains("TLS"),
@@ -87,8 +95,8 @@ object CoreChoiceTest {
             "坏 flow 的原因应提到 flow"
         )
         check(
-            CoreChoice.explainIneligible(realityNode(network = "ws")).contains("TCP"),
-            "ws 的原因应提到 TCP"
+            CoreChoice.explainIneligible(realityNode(network = "ws")).contains("传输层"),
+            "ws 的原因应提到传输层"
         )
         check(CoreChoice.explainIneligible(realityNode()).isEmpty(), "适用节点的原因应为空")
 
@@ -112,8 +120,8 @@ object CoreChoiceTest {
             realityNode(type = "vmess", name = "节点-2"),
             realityNode(network = "ws", name = "节点-3")
         )
-        check(CoreChoice.countEligible(mixed) == 1, "3 个里只有 1 个适用")
-        check(CoreChoice.eligibleNodes(mixed).size == 1, "eligibleNodes 应只留 1 个")
+        check(CoreChoice.countEligible(mixed) == 2, "3 个里只有 2 个适用（vless + vmess，ws 的不适用）")
+        check(CoreChoice.eligibleNodes(mixed).size == 2, "eligibleNodes 应只留 2 个")
 
         // ---- G-9：同一订阅里两个同名节点（占位名“测试节点-A”） ----
         val yaml = "proxies:\n" +

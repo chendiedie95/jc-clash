@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.jcclash"
-    android:versionCode="15"
-    android:versionName="2.4.1">
+    android:versionCode="16"
+    android:versionName="2.5.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -81,6 +81,12 @@
             android:name=".ScanActivity"
             android:exported="false"
             android:label="扫码导入订阅" />
+
+        <!-- v2.4.1：浏览器导入订阅（过 Cloudflare 验证的订阅站用） -->
+        <activity
+            android:name=".BrowserSubImportActivity"
+            android:exported="false"
+            android:label="浏览器导入订阅" />
 
         <!-- VPN 前台服务：安卓 14 起必须声明类型。VPN 没有专属类型，
              用 specialUse + 子类型说明（Play 政策要求写清用途）；

@@ -355,6 +355,63 @@ object ParserConfigTest {
         check(DelayTester.parseDelayJson("not json") == -1, "非法 JSON 返回 -1")
         check(DelayTester.parseDelayJson(null) == -1, "空 JSON 返回 -1")
 
+        // ---- tailscale（v2.4.2）：没有 server / port，靠 auth-key 注册 ----
+        // auth-key 是测试用的假密钥（tskey-auth- + 占位字符），只测解析与
+        // 配置生成，不会拿它连任何服务器。
+        val tsSub = "proxies:\n" +
+            "  - name: Tailscale-家里\n" +
+            "    type: tailscale\n" +
+            "    auth-key: tskey-auth-TESTTESTTESTTESTTEST\n" +
+            "    hostname: jc-phone\n" +
+            "    control-url: https://controlplane.tailscale.com\n" +
+            "    udp: true\n" +
+            "  - name: Tailscale-公司\n" +
+            "    type: tailscale\n" +
+            "    auth-key: tskey-auth-TESTTESTTESTTESTTEST2\n" +
+            "    state-dir: ./my-ts-state\n" +
+            "  - name: TS没密钥\n" +
+            "    type: tailscale\n" +
+            "  - name: TS控制面写错\n" +
+            "    type: tailscale\n" +
+            "    auth-key: tskey-auth-TESTTESTTESTTESTTEST3\n" +
+            "    control-url: controlplane.tailscale.com\n"
+        val tsResult = SubParser.parse(tsSub)
+        check(tsResult.proxies.size == 2, "Tailscale 节点解析进来了（没 server/port 也能进）")
+        check("tailscale" == tsResult.proxies[0]["type"], "Tailscale 节点类型保留 tailscale")
+        check(
+            "tskey-auth-TESTTESTTESTTESTTEST" == tsResult.proxies[0]["auth-key"],
+            "Tailscale 节点 auth-key 保留"
+        )
+        check("jc-phone" == tsResult.proxies[0]["hostname"], "Tailscale 节点 hostname 保留")
+        check(
+            "https://controlplane.tailscale.com" == tsResult.proxies[0]["control-url"],
+            "Tailscale 节点 control-url 保留"
+        )
+        check(tsResult.proxies[0]["udp"] == true, "Tailscale 节点 udp 保留")
+        check(tsResult.skipped.size == 2, "缺 auth-key / control-url 写错的 TS 节点被跳过")
+        check(tsResult.skipped[0].contains("缺少 auth-key"), "跳过原因记了 TS 没 auth-key")
+        check(tsResult.skipped[1].contains("control-url"), "跳过原因记了 TS control-url 写错")
+        val tsCfg = ConfigGen.buildConfig(tsResult.proxies)
+        check(tsCfg.contains("tailscale"), "生成的配置里有 tailscale 节点")
+        check(tsCfg.contains("tskey-auth-TESTTESTTESTTESTTEST"), "生成的配置里有 TS auth-key")
+        check(tsCfg.contains("state-dir: tailscale"), "没写 state-dir 的 TS 节点补了默认 tailscale")
+        check(tsCfg.contains("state-dir: tailscale-2") == false, "只有一个缺 state-dir 的节点时不编 tailscale-2")
+        check(tsCfg.contains("./my-ts-state"), "自己写了 state-dir 的 TS 节点保持原样")
+        check("Tailscale" == ProtocolFilter.labelFor("tailscale"), "Tailscale 徽章文案正确")
+        // 两个缺 state-dir 的节点：第二个补 tailscale-2，不共用一个目录
+        val tsTwo = SubParser.parseProxies(
+            "proxies:\n" +
+                "  - name: TS甲\n" +
+                "    type: tailscale\n" +
+                "    auth-key: tskey-auth-TESTTESTTESTTESTTEST\n" +
+                "  - name: TS乙\n" +
+                "    type: tailscale\n" +
+                "    auth-key: tskey-auth-TESTTESTTESTTESTTEST2\n"
+        )
+        val tsTwoCfg = ConfigGen.buildConfig(tsTwo)
+        check(tsTwoCfg.contains("state-dir: tailscale"), "第一个缺 state-dir 的 TS 节点补 tailscale")
+        check(tsTwoCfg.contains("state-dir: tailscale-2"), "第二个缺 state-dir 的 TS 节点补 tailscale-2")
+
         // base64 订阅
         val b64 = java.util.Base64.getEncoder()
             .encodeToString(sub.toByteArray(Charsets.UTF_8))

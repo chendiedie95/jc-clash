@@ -22,6 +22,7 @@ class ProtocolFilter private constructor() {
                 "vless" -> "VLESS"
                 "hysteria2" -> "Hy2"
                 "trusttunnel" -> "TT"
+                "tailscale" -> "Tailscale"
                 "vmess" -> "VMess"
                 "anytls" -> "AnyTLS"
                 "ss", "shadowsocks" -> "SS"

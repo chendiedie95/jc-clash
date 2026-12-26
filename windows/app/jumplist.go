@@ -27,7 +27,7 @@ const jumpListAppID = "JCGo"
 // jumpTask：跳转列表里的一项任务。
 type jumpTask struct {
 	Title string `json:"title"` // 显示名（中文）
-	Args  string `json:"args"`  // 点任务时传给 JCClash.exe 的参数
+	Args  string `json:"args"`  // 点任务时传给 JCGO.exe 的参数
 	Desc  string `json:"desc"`  // 任务说明（中文）
 }
 

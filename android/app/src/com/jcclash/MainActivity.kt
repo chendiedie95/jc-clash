@@ -58,6 +58,7 @@ class MainActivity : Activity() {
         private const val REQ_VPN = 1001
         private const val REQ_SCAN = 1002
         private const val REQ_FRIEND_NOTIF = 1003
+        private const val REQ_BROWSER_IMPORT = 1004
         const val PREFS = "jc_clash"
     }
 
@@ -521,6 +522,21 @@ class MainActivity : Activity() {
             }
             return
         }
+        if (requestCode == REQ_BROWSER_IMPORT) {
+            // 浏览器导入回来：正文 + 验证 Cookie（都在内存里，不落盘）。
+            if (resultCode == RESULT_OK && data != null) {
+                val url = data.getStringExtra(BrowserSubImportActivity.EXTRA_URL) ?: ""
+                val body = data.getStringExtra(BrowserSubImportActivity.EXTRA_BODY) ?: ""
+                val cookie = data.getStringExtra(BrowserSubImportActivity.EXTRA_COOKIE)
+                val name = data.getStringExtra(BrowserSubImportActivity.EXTRA_NAME)
+                if (url.isEmpty() || body.isEmpty()) {
+                    toast("浏览器导入没有拿到订阅内容")
+                } else {
+                    addSubscriptionFromBrowser(name, url, body, cookie)
+                }
+            }
+            return
+        }
         if (requestCode == REQ_VPN) {
             if (resultCode == RESULT_OK) {
                 startVpnService()
@@ -592,8 +608,11 @@ class MainActivity : Activity() {
     private fun importSubscription(url: String, isFirstImport: Boolean) {
         toast("正在下载订阅…")
         Thread {
+            // 浏览器导入过的订阅：自动刷新时带上存的验证 Cookie。
+            val hadCookie = CfCookieStore(this)
+                .has(BrowserSubImport.hostOf(url) ?: "")
             try {
-                val dl = SubFetcher.downloadDetailed(url)
+                val dl = downloadWithCookie(url)
                 val yaml = dl.body
                 val result = SubParser.parse(yaml)
                 if (result.proxies.isEmpty()) {
@@ -629,6 +648,11 @@ class MainActivity : Activity() {
                     toast(msg)
                 }
             } catch (e: Exception) {
+                // 403 + 曾用浏览器 Cookie = 验证过期：弹重新验证的入口。
+                if (handleExpiredCookie(
+                        SubStore.nameForUrl(url, 1), url, e, hadCookie
+                    )
+                ) return@Thread
                 runOnUiThread {
                     toast("导入失败：" + e.message)
                 }
@@ -770,7 +794,7 @@ class MainActivity : Activity() {
         }
         adapter.setFavorites(fav)
         adapter.setItems(nodeItems, selPos)
-        // 2b 步骤③：自研核模式下置灰不适用节点（不适用 = 不是 VLESS+Reality）。
+        // 2b 步骤③：自研核模式下置灰不适用节点（不适用 = 不符合自研核准入，见 CoreChoice）。
         adapter.setGreyedNames(ineligibleNodeNames())
     }
 
@@ -1126,8 +1150,11 @@ class MainActivity : Activity() {
         val name = SubDisplay.displayName(sub.name, sub.url)
         toast("正在更新" + name + "…")
         Thread {
+            // 浏览器导入过的订阅：自动刷新时带上存的验证 Cookie。
+            val hadCookie = CfCookieStore(this@MainActivity)
+                .has(BrowserSubImport.hostOf(sub.url) ?: "")
             try {
-                val dl = SubFetcher.downloadDetailed(sub.url)
+                val dl = downloadWithCookie(sub.url)
                 val result = SubParser.parse(dl.body)
                 if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
                 SubStore.saveAt(prefs, filesDir, index, dl.body)
@@ -1143,6 +1170,9 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
+                // 403 + 曾用浏览器 Cookie = 验证过期：清掉旧 Cookie，
+                // 弹重新验证的入口，不再报通用的“更新失败”。
+                if (handleExpiredCookie(name, sub.url, e, hadCookie)) return@Thread
                 SubFailureNotifier.reportFailure(this, sub.name, sub.url, e.message)
                 runOnUiThread {
                     toast("更新失败：" + (e.message ?: "未知错误"))
@@ -1162,6 +1192,16 @@ class MainActivity : Activity() {
             .setMessage("删除「" + name + "」？\n" + SubDisplay.maskUrl(sub.url))
             .setPositiveButton("删除") { _, _ ->
                 SubStore.remove(prefs, filesDir, index)
+                // 删完要是没有别的订阅还用这个站，存的验证 Cookie
+                // 也清掉（不留着占加密存储）。
+                val host = BrowserSubImport.hostOf(sub.url)
+                if (host != null &&
+                    SubStore.list(prefs).none {
+                        BrowserSubImport.hostOf(it.url) == host
+                    }
+                ) {
+                    CfCookieStore(this@MainActivity).remove(host)
+                }
                 loadLocalSubscription()
                 buildSubRows()
                 toast("已删除：" + name)
@@ -1174,19 +1214,199 @@ class MainActivity : Activity() {
             )
     }
 
-    /** “＋ 添加订阅”：粘贴链接 或 扫码导入（二选一）。 */
+    /** “＋ 添加订阅”：粘贴链接 / 扫码导入 / 浏览器导入 / 添加 Tailscale 节点（四选一）。 */
     private fun showAddSubDialog() {
         SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
             .setTitle("添加订阅")
-            .setItems(arrayOf("粘贴链接", "扫码导入")) { _, which ->
+            .setItems(arrayOf("粘贴链接", "扫码导入", "浏览器导入", "添加 Tailscale 节点")) { _, which ->
                 if (which == 0) {
                     showAddSubPasteDialog()
-                } else {
+                } else if (which == 1) {
                     scanForAdd = true
                     startActivityForResult(
                         Intent(this, ScanActivity::class.java), REQ_SCAN
                     )
+                } else if (which == 2) {
+                    showBrowserImportDialog(null)
+                } else {
+                    showAddTailscaleDialog()
                 }
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /**
+     * 浏览器导入订阅：先填链接（可预填一条已有的），再进内嵌 WebView
+     * 由用户自己过验证。有些订阅站前面挡着 Cloudflare JS 验证，
+     * 纯 HTTP 拉取换什么 UA 都拿 403，只有真浏览器能过。
+     */
+    private fun showBrowserImportDialog(prefillUrl: String?) {
+        val layout = android.widget.LinearLayout(this)
+        layout.orientation = android.widget.LinearLayout.VERTICAL
+        layout.setPadding(40, 20, 40, 0)
+        val etName = EditText(this)
+        etName.hint = "名字（可空，默认用域名）"
+        val etUrl = EditText(this)
+        etUrl.hint = "粘贴 https:// 订阅链接"
+        if (!prefillUrl.isNullOrEmpty()) etUrl.setText(prefillUrl)
+        layout.addView(etName)
+        layout.addView(etUrl)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("浏览器导入")
+            .setView(layout)
+            .setPositiveButton("打开浏览器") { _, _ ->
+                val url = etUrl.text.toString().trim()
+                val name = etName.text.toString().trim()
+                if (url.isEmpty()) {
+                    toast("先粘贴订阅链接")
+                    return@setPositiveButton
+                }
+                if (!SubFetcher.isHttpsUrl(url)) {
+                    toast("只支持 https:// 开头的订阅链接")
+                    return@setPositiveButton
+                }
+                val i = Intent(this, BrowserSubImportActivity::class.java)
+                i.putExtra(BrowserSubImportActivity.EXTRA_URL, url)
+                if (name.isNotEmpty()) {
+                    i.putExtra(BrowserSubImportActivity.EXTRA_NAME, name)
+                }
+                startActivityForResult(i, REQ_BROWSER_IMPORT)
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /**
+     * 浏览器导入回来的订阅入库：正文已由 WebView 拿到，不再走
+     * SubFetcher 重下一遍（重下没 Cookie 还会 403）；正文归一化成
+     * YAML 再存，验证 Cookie 加密存进 CfCookieStore，之后自动刷新
+     * 带上它就能直接拉到订阅。
+     */
+    private fun addSubscriptionFromBrowser(
+        name: String?, url: String, body: String, cookieHeader: String?
+    ) {
+        toast("正在导入订阅…")
+        Thread {
+            try {
+                val yaml = BrowserSubImport.normalizeToYaml(body)
+                val result = SubParser.parse(yaml)
+                if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
+                val idx = SubStore.add(prefs, filesDir, name, url, yaml)
+                SubStore.setUserinfo(prefs, idx, null)
+                val host = BrowserSubImport.hostOf(url)
+                if (host != null && !cookieHeader.isNullOrBlank()) {
+                    CfCookieStore(this@MainActivity).put(host, cookieHeader)
+                }
+                runOnUiThread {
+                    buildSubRows()
+                    var msg = "已添加，共 " + result.proxies.size + " 个节点"
+                    if (!cookieHeader.isNullOrBlank()) {
+                        msg += "（浏览器验证已保存，自动更新会带上）"
+                    }
+                    msg += "（点那行切过去）"
+                    toast(msg)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    toast("添加失败：" + (e.message ?: "未知错误"))
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * 带浏览器验证 Cookie 下载订阅：这个站以前浏览器导入过，就把存
+     * 的 Cookie 带上；没存过就是老行为（不带）。
+     */
+    private fun downloadWithCookie(url: String): SubFetcher.DownloadResult {
+        val host = BrowserSubImport.hostOf(url)
+        val cookie = if (host == null) null
+            else CfCookieStore(this).get(host)
+        return SubFetcher.downloadDetailed(url, cookie)
+    }
+
+    /**
+     * 下载失败里 403 + 曾用浏览器 Cookie = 验证过期：清掉旧 Cookie，
+     * 弹“验证已过期，请用浏览器导入重新验证”的框（一键回到浏览器
+     * 导入）。返回 true 表示已处理，调用方不用再报通用失败。
+     * （后台线程里调，弹框自己切回主线程。）
+     */
+    private fun handleExpiredCookie(
+        displayName: String, url: String, e: Exception, hadCookie: Boolean
+    ): Boolean {
+        if (!hadCookie || !BrowserSubImport.isExpiredAuthError(e.message)) return false
+        BrowserSubImport.hostOf(url)?.let { CfCookieStore(this).remove(it) }
+        runOnUiThread {
+            SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+                .setTitle("验证已过期")
+                .setMessage(
+                    "「" + displayName + "」的浏览器验证已过期，" +
+                        "订阅被挡住了（403）。重新验证一次就能恢复自动更新。"
+                )
+                .setPositiveButton("去浏览器导入") { _, _ ->
+                    showBrowserImportDialog(url)
+                }
+                .setNegativeButton("以后再说", null)
+                )
+        }
+        return true
+    }
+
+    /**
+     * 手动添加 Tailscale 节点：订阅 YAML 里 type: tailscale 的节点
+     * 也可以直接导入，这里是给手头只有一把 auth-key 的用户准备的。
+     * auth-key 必填（tskey-auth-…，在 Tailscale 后台生成；自建
+     * Headscale 就填它的预授权 key，并把 control-url 改成自己的
+     * 地址）。其他都可选，不填走核心默认。走扫码节点同一条导入路
+     * （importScannedNodes）：同名覆盖、切过去、选中新节点。
+     */
+    private fun showAddTailscaleDialog() {
+        val layout = android.widget.LinearLayout(this)
+        layout.orientation = android.widget.LinearLayout.VERTICAL
+        layout.setPadding(40, 20, 40, 0)
+        val etName = EditText(this)
+        etName.hint = "节点名（可空，默认 Tailscale）"
+        val etAuthKey = EditText(this)
+        etAuthKey.hint = "auth-key（必填，tskey-auth-…）"
+        val etHostname = EditText(this)
+        etHostname.hint = "设备名（可空，默认自动）"
+        val etControlUrl = EditText(this)
+        etControlUrl.hint = "control-url（可空，默认官方）"
+        val etExitNode = EditText(this)
+        etExitNode.hint = "出口节点 IP（可空，不用出口就空着）"
+        val cbEphemeral = CheckBox(this)
+        cbEphemeral.text = "临时节点（重启后重新注册）"
+        layout.addView(etName)
+        layout.addView(etAuthKey)
+        layout.addView(etHostname)
+        layout.addView(etControlUrl)
+        layout.addView(etExitNode)
+        layout.addView(cbEphemeral)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("添加 Tailscale 节点")
+            .setView(layout)
+            .setPositiveButton("添加") { _, _ ->
+                val authKey = etAuthKey.text.toString().trim()
+                if (authKey.isEmpty()) {
+                    toast("先填 auth-key（在 Tailscale 后台生成）")
+                    return@setPositiveButton
+                }
+                val name = etName.text.toString().trim().ifEmpty { "Tailscale" }
+                val proxy = LinkedHashMap<String, Any?>()
+                proxy["name"] = name
+                proxy["type"] = "tailscale"
+                proxy["auth-key"] = authKey
+                val hostname = etHostname.text.toString().trim()
+                if (hostname.isNotEmpty()) proxy["hostname"] = hostname
+                val controlUrl = etControlUrl.text.toString().trim()
+                if (controlUrl.isNotEmpty()) proxy["control-url"] = controlUrl
+                val exitNode = etExitNode.text.toString().trim()
+                if (exitNode.isNotEmpty()) proxy["exit-node"] = exitNode
+                if (cbEphemeral.isChecked) proxy["ephemeral"] = true
+                // 走代理流量一般要 UDP（DNS、QUIC 都走它），默认开着
+                proxy["udp"] = true
+                importScannedNodes(listOf(proxy), emptyList())
             }
             .setNegativeButton("取消", null)
             )
@@ -1228,7 +1448,8 @@ class MainActivity : Activity() {
         toast("正在下载订阅…")
         Thread {
             try {
-                val dl = SubFetcher.downloadDetailed(url)
+                // 这个站以前浏览器导入过就带上存的验证 Cookie。
+                val dl = downloadWithCookie(url)
                 val result = SubParser.parse(dl.body)
                 if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
                 val idx = SubStore.add(prefs, filesDir, name, url, dl.body)

@@ -21,6 +21,7 @@ PURE_BASES="
   app/src/com/jcclash/GeoData
   app/src/com/jcclash/DelayTester
   app/src/com/jcclash/SubFetcher
+  app/src/com/jcclash/BrowserSubImport
   app/src/com/jcclash/RegionUtil
   app/src/com/jcclash/TrafficStats
   app/src/com/jcclash/ExitInfo
@@ -131,6 +132,7 @@ PURE_BASES="
   test/AppUpdateTest
   test/CoreUpdateTest
   test/SubFetcherAuthTest
+  test/BrowserSubImportTest
   test/FriendEventsTest
   test/HiddenFriendAlertTest
   test/DelayMethodsTest
@@ -204,6 +206,9 @@ echo "== run SubFetcherAuthTest =="
 # 连 127.0.0.1（IPv4 映射地址），会被沙箱网络层拐到 IPv6 出口代理
 # 上，握手永远等不到响应；强制 IPv4 后回环直连才通。
 java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.SubFetcherAuthTest
+echo "== run BrowserSubImportTest =="
+# 浏览器导入订阅（过 Cloudflare 验证）：mock 服务器回环真连也要强制 IPv4。
+java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.BrowserSubImportTest
 echo "== run FriendEventsTest =="
 java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.FriendEventsTest
 echo "== run HiddenFriendAlertTest =="

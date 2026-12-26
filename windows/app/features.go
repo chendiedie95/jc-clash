@@ -1123,13 +1123,15 @@ func apiSubscriptions(w http.ResponseWriter, r *http.Request) {
 		for _, s := range list {
 			active := !app.state.Aggregated && s.URL == app.state.SubscriptionURL
 			rows = append(rows, map[string]interface{}{
-				"name":         subDisplayName(s.Name, s.URL),
-				"url":          s.URL,
-				"url_masked":   subMaskURL(s.URL),
-				"line":         subBuildLine(s.NodeCount, parseSubUserInfo(s.UserInfo), s.LastUpdatedAt, now),
-				"active":       active,
-				"node_count":   s.NodeCount,
-				"last_updated": s.LastUpdatedAt,
+				"name":           subDisplayName(s.Name, s.URL),
+				"url":            s.URL,
+				"url_masked":     subMaskURL(s.URL),
+				"line":           subBuildLine(s.NodeCount, parseSubUserInfo(s.UserInfo), s.LastUpdatedAt, now),
+				"active":         active,
+				"node_count":     s.NodeCount,
+				"last_updated":   s.LastUpdatedAt,
+				"browser_import": s.BrowserImport,
+				"needs_reverify": s.NeedsReverify,
 			})
 		}
 		writeJSON(w, map[string]interface{}{

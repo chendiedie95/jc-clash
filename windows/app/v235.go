@@ -2138,7 +2138,7 @@ func apiProxyMode(w http.ResponseWriter, r *http.Request) {
 	// 复用 apiTun 的逻辑：直接改状态再重写配置重启；TUN 要管理员权限时
 	// apiTun 会走提权重启，这里先拦一道给明确提示。
 	if req.Mode == "tun" && !isAdmin() {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "开 TUN 需要管理员权限：请在“更多功能”里点 TUN 开关走提权流程，或右键 JCClash.exe 选择“以管理员身份运行”"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "开 TUN 需要管理员权限：请在“更多功能”里点 TUN 开关走提权流程，或右键 JCGO.exe 选择“以管理员身份运行”"})
 		return
 	}
 	wantTun := req.Mode == "tun"

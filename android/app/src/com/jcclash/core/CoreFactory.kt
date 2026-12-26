@@ -7,8 +7,9 @@ import com.jcclash.CoreChoice
  * 核心工厂（2b 第 5 步，DESIGN.md §6.4，一处）。
  *
  * 启动时按 `core_choice` + 当前选中节点选核心：
- * - 选择是自研核、且选中节点是具体适用节点（VLESS+Reality）时，
- *   返回共享的 `JcCoreCombo`（mihomo 前端 + jc-core 出站）；
+ * - 选择是自研核、且选中节点是具体适用节点（9 个协议任一，见
+ *   `isJcCoreEligible`）时，返回共享的 `JcCoreCombo`（mihomo 前端 +
+ *   jc-core 出站）；
  * - 其余情况（默认核心 / 节点不适用 / “自动选择” / 没选中节点）
  *   返回 `MihomoCore`——启动时回落，设置值保持“自研核”不变，
  *   用户换回适用节点后下次启动自动切过去。
@@ -64,7 +65,7 @@ object CoreFactory {
             return MihomoCore
         }
         val node = nodes.firstOrNull { it.name == selectedNode } ?: return MihomoCore
-        if (!isVlessReality(node)) return MihomoCore
+        if (!isJcCoreEligible(node)) return MihomoCore
         return combo()
     }
 

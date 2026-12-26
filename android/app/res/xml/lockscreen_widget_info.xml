@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 锁屏小组件（v2.3.4）：只在安卓 16（API 36）+ 上生效；
+     低于 API 36 的系统（包括 V20 的安卓 12）不支持第三方锁屏组件，
+     LockscreenWidgetProvider 会直接跳过。 -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_proxy"
+    android:resizeMode="none"
+    android:widgetCategory="keyguard|home_screen" />

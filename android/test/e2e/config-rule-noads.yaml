@@ -1,0 +1,64 @@
+mixed-port: 7890
+bind-address: 127.0.0.1
+allow-lan: false
+mode: rule
+log-level: warning
+ipv6: false
+external-controller: 127.0.0.1:9090
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  nameserver:
+  - 1.1.1.1
+  - 8.8.8.8
+proxies:
+- name: 本地测试-VLESS
+  type: vless
+  server: 127.0.0.1
+  port: 10086
+  uuid: ee83f8d7-7259-4e3d-862c-f3a94d858996
+  udp: true
+- name: 本地测试-VMess
+  type: vmess
+  server: 127.0.0.1
+  port: 10087
+  uuid: ee83f8d7-7259-4e3d-862c-f3a94d858996
+  alterId: 0
+  cipher: auto
+- name: 本地测试-AnyTLS
+  type: anytls
+  server: 127.0.0.1
+  port: 10443
+  password: test-anytls-pass
+  sni: example.com
+proxy-groups:
+- name: 自动选择
+  type: url-test
+  url: https://www.gstatic.com/generate_204
+  interval: 300
+  tolerance: 50
+  proxies:
+  - 本地测试-VLESS
+  - 本地测试-VMess
+  - 本地测试-AnyTLS
+- name: PROXY
+  type: select
+  proxies:
+  - 自动选择
+  - 本地测试-VLESS
+  - 本地测试-VMess
+  - 本地测试-AnyTLS
+- name: GLOBAL
+  type: select
+  proxies:
+  - 自动选择
+  - 本地测试-VLESS
+  - 本地测试-VMess
+  - 本地测试-AnyTLS
+rules:
+- GEOSITE,PRIVATE,DIRECT
+- GEOSITE,CN,DIRECT
+- GEOIP,CN,DIRECT,no-resolve
+- MATCH,PROXY

@@ -1,0 +1,33 @@
+#!name=去广告示例
+#!desc=演示用的 Surge 格式模块
+#!author=JCGo 测试
+
+[MITM]
+hostname = %APPEND% api.example.com, *.ads.example.com, -tracker.example.com
+
+[URL Rewrite]
+^https?://api\.example\.com/v1/ads - reject-dict
+^https?://api\.example\.com/v1/splash - reject-200
+^https?://api\.example\.com/old/(.*) https://api.example.com/new/$1 302
+^https?://api\.example\.com/v1/feed https://api.example.com/v2/feed header
+
+[Header Rewrite]
+http-request ^https?://api\.example\.com/ header-add X-Debug-Test 1
+http-request ^https?://api\.example\.com/ header-del Cookie
+http-request ^https?://api\.example\.com/ header-replace User-Agent JCGoTest/1.0
+http-response ^https?://api\.example\.com/ header-replace-regex Server nginx Apache
+
+[Body Rewrite]
+http-response ^https?://api\.example\.com/v1/feed body-replace-regex "ad":true "ad":false
+
+[Map Local]
+^https?://api\.example\.com/v1/mock data="{\"mock\":true}"
+
+[Script]
+demo = type=http-response, pattern=^https://api\.example\.com/v1/feed, script-path=demo.js, requires-body=true
+
+[Host]
+api.example.com = 127.0.0.1
+
+[Rule]
+DOMAIN-SUFFIX,example.com,DIRECT

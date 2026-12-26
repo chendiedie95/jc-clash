@@ -1,0 +1,1 @@
+1a0fc6194559fc04b4d236bc76ca5fb26347f9039b2f767cb77963e660963e89  libclash.so (arm64-v8a, libmihomo-android v0.3.23, mihomo v1.19.36)

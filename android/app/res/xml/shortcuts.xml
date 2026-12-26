@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  长按图标快捷方式（v2.3.4 追加⑩）：静态 shortcuts，随 App 安装就有。
+  - 开关代理：走 MainActivity + SHORTCUT_TOGGLE
+  - 切换节点：走 MainActivity + SHORTCUT_SWITCH（打开主界面，点节点列表切换）
+  动态 shortcuts（最近 3 个节点）由 MainActivity 运行时写 ShortcutManager。
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_toggle"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_media_play"
+        android:shortcutShortLabel="@string/shortcut_toggle_short"
+        android:shortcutLongLabel="@string/shortcut_toggle_long">
+        <intent
+            android:action="com.jcclash.SHORTCUT_TOGGLE"
+            android:targetPackage="com.jcclash"
+            android:targetClass="com.jcclash.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_switch"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_sort_by_size"
+        android:shortcutShortLabel="@string/shortcut_switch_short"
+        android:shortcutLongLabel="@string/shortcut_switch_long">
+        <intent
+            android:action="com.jcclash.SHORTCUT_SWITCH"
+            android:targetPackage="com.jcclash"
+            android:targetClass="com.jcclash.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

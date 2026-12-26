@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.jcclash"
+    android:versionCode="14"
+    android:versionName="2.4.0-dev">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 安卓 14 起前台服务必须声明类型：VPN 服务用 specialUse，
+         另两个短时服务用 shortService；specialUse 要配这个权限。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v2.3.4：读 Wi-Fi SSID（SSID 自动开关、本地网络卡）要位置权限
+         （安卓 10+ 拿 SSID 必须有定位权限，没给就读不到，不报错）。 -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- v2.3.5：分应用流量排行读系统 UID 统计要用量访问权限
+         （在系统设置里由用户自己开，没开就明确提示、不编数）。 -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+
+    <!-- minSdk 提到 26（安卓 8.0，v2.3.2 起；安卓 7.1 及以下合计
+         不到 1%，荣耀 V20 鸿蒙 4 / API 31 不受影响）；
+         targetSdk 36（安卓 16），compileSdk 同样走 android-36。 -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+
+    <application
+        android:label="JCGo"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="false"
+        android:extractNativeLibs="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:label="JCGo">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 长按图标快捷方式（v2.3.4）：开关代理 / 切换节点 -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <activity
+            android:name=".MoreActivity"
+            android:exported="false"
+            android:label="更多功能" />
+
+        <!-- v2.3.4：Bento 卡片主页 / 节点地图 / 3D 地球选节点 -->
+        <activity
+            android:name=".BentoActivity"
+            android:exported="false"
+            android:label="卡片主页" />
+
+        <activity
+            android:name=".NodeMapActivity"
+            android:exported="false"
+            android:label="节点地图" />
+
+        <activity
+            android:name=".GlobeActivity"
+            android:exported="false"
+            android:label="地球选节点" />
+
+        <activity
+            android:name=".ConnectionsActivity"
+            android:exported="false"
+            android:label="连接记录" />
+
+        <activity
+            android:name=".ScanActivity"
+            android:exported="false"
+            android:label="扫码导入订阅" />
+
+        <!-- VPN 前台服务：安卓 14 起必须声明类型。VPN 没有专属类型，
+             用 specialUse + 子类型说明（Play 政策要求写清用途）；
+             缺了它在 targetSdk 34+ 的新系统上 startForeground 直接抛
+             MissingForegroundServiceTypeException。 -->
+        <service
+            android:name=".MiniVpnService"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="VPN 代理：维持 TUN 通道转发流量" />
+        </service>
+
+        <!-- 短时前台服务：订阅更新、节点使用轮询都是几秒的活，
+             用 shortService（3 分钟内必须结束，不用额外权限）。 -->
+        <service
+            android:name=".SubUpdateService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <service
+            android:name=".FriendEventService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <!-- v2.3.5：定时自动测速 / 规则订阅更新的短时前台服务 -->
+        <service
+            android:name=".SpeedTestService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <service
+            android:name=".RuleUpdateService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <receiver
+            android:name=".SpeedTestReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_SPEED_TEST" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".SlotSwitchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_SLOT_SWITCH" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".RuleUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_RULE_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".FriendEventReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_FRIEND_EVENTS" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".SubUpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_AUTO_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".ScheduleReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_SCHED_ON" />
+                <action android:name="com.jcclash.ACTION_SCHED_OFF" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".ProxyToggleReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_TOGGLE_PROXY" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".NodeSwitchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_NODE_SWITCH_LIST" />
+                <action android:name="com.jcclash.ACTION_NODE_SWITCH" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".AppUpdateInstallReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ProxyWidgetProvider"
+            android:exported="false"
+            android:label="JCGo 开关">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/proxy_widget_info" />
+        </receiver>
+
+        <!-- 锁屏小组件（v2.3.4）：只在安卓 16（API 36）+ 上生效；
+             V20 是安卓 12，系统不支持第三方锁屏组件，Provider 内会跳过。 -->
+        <receiver
+            android:name=".LockscreenWidgetProvider"
+            android:exported="false"
+            android:label="JCGo 锁屏开关">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lockscreen_widget_info" />
+        </receiver>
+
+    </application>
+</manifest>

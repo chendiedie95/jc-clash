@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JCGo清新浅色主题：主色品牌蓝 #2F7CF6，底 #F4F8FF，白圆角卡片。
+     蓝只用在主按钮、选中态（胶囊/节点卡片描边/开关）与标题点缀；
+     次按钮白底灰边，未选中胶囊白底灰边。
+     圆角：下拉大卡片 18 / 卡片 14 / 按钮·输入框 10 / 胶囊全圆。
+     字号：应用名 24 / 分区标题 16 / 小节标题·数字 14 / 正文 13 / 说明 12。
+     红只做超时、失败这类警示，琥珀色只做中等延迟，绿做开启/延迟好。 -->
+<resources>
+    <color name="sky_blue">#60B9ED</color>
+    <color name="sky_blue_dark">#3E9BDC</color>
+    <color name="sky_blue_light">#EAF5FE</color>
+    <color name="ink">#222222</color>
+    <color name="text_muted">#888888</color>
+    <color name="green_on">#22A06B</color>
+    <color name="gray_off">#9AA0A6</color>
+    <color name="red_warn">#D33</color>
+    <color name="warn_bg">#FDECEC</color>
+    <color name="amber_mid">#B45309</color>
+    <color name="border_light">#E5E5E5</color>
+    <color name="border_mid">#DDDDDD</color>
+    <color name="selected_name_blue">#155A85</color>
+    <color name="page_bg">#FFFFFF</color>
+    <color name="card_bg">#FFFFFF</color>
+    <color name="white">#FFFFFF</color>
+    <color name="btn_pressed_bg">#F0F0F0</color>
+    <!-- v2.3 清新蓝（主界面 + 订阅下拉菜单）：主色蓝 #2F7CF6，底 #F4F8FF -->
+    <color name="brand_blue">#2F7CF6</color>
+    <color name="brand_blue_dark">#2568D8</color>
+    <color name="brand_blue_light">#3B8BFF</color>
+    <!-- 蓝色文字：浅色下就是主蓝，深色下加亮到 #5B9BFF；填充仍走 brand_blue -->
+    <color name="brand_blue_text">#2F7CF6</color>
+    <color name="brand_green">#0E9F6E</color>
+    <color name="page_bg_fresh">#F4F8FF</color>
+    <color name="text_secondary">#5A6B85</color>
+    <color name="badge_blue_bg">#E8F1FF</color>
+    <color name="badge_green_bg">#E6F9F0</color>
+    <color name="badge_other_bg">#EEF2F9</color>
+    <color name="divider_light">#EEF2F9</color>
+    <color name="dim_bg">#47142038</color>
+    <color name="dash_blue">#B9D2F7</color>
+    <!-- v2.3.4 主题换肤三套（按 jcgo-themes-2.3.4.html 效果图落到 res/colors） -->
+    <!-- 樱花粉：底 #FFE9F1→#FFF5F7→#FFE4EE，主色 #EC4899，主字 #4A2B3A，次字 #9B7B8C -->
+    <color name="skin_pink_bg_top">#FFE9F1</color>
+    <color name="skin_pink_bg_mid">#FFF5F7</color>
+    <color name="skin_pink_bg_bottom">#FFE4EE</color>
+    <color name="skin_pink_accent">#EC4899</color>
+    <color name="skin_pink_accent_light">#F472B6</color>
+    <color name="skin_pink_text">#4A2B3A</color>
+    <color name="skin_pink_secondary">#9B7B8C</color>
+    <!-- 墨绿：底 #0B1F18→#0E1F1A→#123527，主色 #34D399，主字 #E6F4EC，次字 #8AB5A1 -->
+    <color name="skin_green_bg_top">#0B1F18</color>
+    <color name="skin_green_bg_mid">#0E1F1A</color>
+    <color name="skin_green_bg_bottom">#123527</color>
+    <color name="skin_green_accent">#34D399</color>
+    <color name="skin_green_accent_light">#6EE7B7</color>
+    <color name="skin_green_text">#E6F4EC</color>
+    <color name="skin_green_secondary">#8AB5A1</color>
+    <!-- 暗夜紫：底 #241645→#1A1033→#2D1B4E，主色 #A78BFA，主字 #EDE9FE，次字 #A99BC7 -->
+    <color name="skin_purple_bg_top">#241645</color>
+    <color name="skin_purple_bg_mid">#1A1033</color>
+    <color name="skin_purple_bg_bottom">#2D1B4E</color>
+    <color name="skin_purple_accent">#A78BFA</color>
+    <color name="skin_purple_accent_light">#C4B5FD</color>
+    <color name="skin_purple_text">#EDE9FE</color>
+    <color name="skin_purple_secondary">#A99BC7</color>
+    <!-- v2.3.4 液态玻璃（按 jcgo-glass-light/dark-2.3.4.html）：浅色卡 rgba(255,255,255,.55)，深色卡 rgba(26,35,56,.55) -->
+    <color name="glass_card_light">#8CFFFFFF</color>
+    <color name="glass_card_dark">#8C1A2338</color>
+    <color name="glass_border_light">#BFFFFFFF</color>
+    <color name="glass_border_dark">#1FFFFFFF</color>
+    <color name="glass_bg_top">#DCEBFF</color>
+    <color name="glass_bg_mid">#F4F8FF</color>
+    <color name="glass_bg_bottom">#E9F6FF</color>
+    <!-- 2.7 苹果液态玻璃：顶部高光（白 30%）、完整档更透的卡片（40%）、玻璃芯片白边 -->
+    <color name="glass_highlight">#4DFFFFFF</color>
+    <color name="glass_highlight_full">#73FFFFFF</color>
+    <color name="glass_card_full_light">#66FFFFFF</color>
+    <color name="glass_card_full_dark">#661A2338</color>
+    <color name="glass_chip_border">#80FFFFFF</color>
+    <color name="glass_row_pressed">#8CE8F1FF</color>
+    <color name="glass_banner_fill">#CCEAF5FE</color>
+</resources>

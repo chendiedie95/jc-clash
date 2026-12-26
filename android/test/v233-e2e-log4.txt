@@ -1,0 +1,45 @@
+PASS: rule 配置含 url-test 自动选择组
+PASS: rule 配置开了外部控制端口
+PASS: xray 10086 端口已监听
+PASS: mihomo mixed-port 7890 已监听
+PASS: mihomo 外部控制 9090 已监听
+PASS: 经 VLESS 代理访问 example.com 返回 200
+delay response: {"message":"Unauthorized"}
+FAIL: 延迟接口未返回有效毫秒数
+FAIL: /proxies 里没有自动选择组
+FAIL: 自动选择组类型不是 URLTest
+FAIL: /configs 未显示 rule 模式
+vmess delay response: {"message":"Unauthorized"}
+FAIL: VMess 节点延迟接口未返回有效毫秒数
+PASS: 强制切到 VMess 后访问 example.com 返回 200（流量走了 VMess）
+FAIL: /proxies 里没有 AnyTLS 节点
+PASS: 生成的配置含 anytls 类型
+PASS: 生成的配置含 vmess 类型
+FAIL: 停掉 xray 后代理仍返回 200
+FAIL: global 模式未生效
+FAIL: direct 模式未生效
+PASS: geo 规则配置含 GEOSITE,CN,DIRECT
+PASS: geo 规则配置含广告拦截
+PASS: geo 规则配置含 GEOIP,CN,DIRECT
+FAIL: example.com 未走代理（code=000）
+FAIL: baidu.com 未直连（code=000）
+PASS: 广告域名 doubleclick 被拦截（000 且没进 xray 日志）
+FAIL: 国内 IP 未直连（code=000）
+PASS: 关广告后配置里没有广告拦截规则
+PASS: 关广告后配置仍有 GEOSITE,CN,DIRECT
+FAIL: 广告拦截关掉后 doubleclick 未走代理（code=000）
+FAIL: Google generate_204 返回 000
+FAIL: GitHub 返回 000
+FAIL: ipinfo.io 未返回国家字段
+FAIL: 下载测速地址返回 000
+INFO: 流媒体 Netflix 经代理返回 HTTP 000（只记录，不判定解锁状态随出口 IP 而定）
+PASS: /connections 快照返回 connections 字段
+FAIL: 快照里没有 httpbin.org 连接
+FAIL: 快照里连接的规则不是 Match
+WS 快照 1：0 个连接
+WS 快照 2：0 个连接
+WS OK：收到 2 条合法快照
+PASS: /connections WebSocket 流返回合法快照
+PASS: 无数据库时保底配置启动，/configs 显示 rule
+INFO: 完整规则配置在无数据库目录下：核心启动失败（需数据库才起得来）
+E2E: 18 通过，19 失败

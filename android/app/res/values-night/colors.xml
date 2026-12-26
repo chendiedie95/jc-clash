@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JCGo 深色模式：与 values/colors.xml 一一对应。
+     配色按给用户看过的深色效果图（jcgo-main-dark-2.3.1.html）：
+     底 #0D1420、卡片 #1A2338、主字 #E8EDF7、次字 #8A97B0、
+     蓝字 #5B9BFF、主蓝 #2F7CF6 不变。
+     brand_blue 是填充色（按钮/开关/描边），两档都是 #2F7CF6；
+     蓝色文字走 brand_blue_text，深色下加亮到 #5B9BFF 才看得清。 -->
+<resources>
+    <color name="sky_blue">#60B9ED</color>
+    <color name="sky_blue_dark">#3E9BDC</color>
+    <color name="sky_blue_light">#1B3A52</color>
+    <color name="ink">#E8EDF7</color>
+    <color name="text_muted">#7A8699</color>
+    <color name="green_on">#34D399</color>
+    <color name="gray_off">#6B7280</color>
+    <color name="red_warn">#F87171</color>
+    <color name="amber_mid">#FBBF24</color>
+    <color name="border_light">#232E47</color>
+    <color name="border_mid">#2A3550</color>
+    <color name="selected_name_blue">#5B9BFF</color>
+    <color name="page_bg">#0D1420</color>
+    <color name="card_bg">#1A2338</color>
+    <color name="white">#FFFFFF</color>
+    <color name="btn_pressed_bg">#232E47</color>
+    <!-- v2.3 清新蓝（主界面 + 订阅下拉菜单）：主色与亮色一致，底与卡片走深色 -->
+    <color name="brand_blue">#2F7CF6</color>
+    <color name="brand_blue_dark">#2568D8</color>
+    <color name="brand_blue_light">#3B8BFF</color>
+    <color name="brand_blue_text">#5B9BFF</color>
+    <color name="brand_green">#34D399</color>
+    <color name="page_bg_fresh">#0D1420</color>
+    <color name="text_secondary">#8A97B0</color>
+    <color name="badge_blue_bg">#2E2F7CF6</color>
+    <color name="badge_green_bg">#2E0E9F6E</color>
+    <color name="badge_other_bg">#232E47</color>
+    <color name="divider_light">#232E47</color>
+    <color name="dim_bg">#47142038</color>
+    <color name="dash_blue">#3A5A8A</color>
+    <color name="warn_bg">#3A2320</color>
+</resources>

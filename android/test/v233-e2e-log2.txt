@@ -1,0 +1,13 @@
+PASS: rule 配置含 url-test 自动选择组
+PASS: rule 配置开了外部控制端口
+PASS: xray 10086 端口已监听
+PASS: mihomo mixed-port 7890 已监听
+PASS: mihomo 外部控制 9090 已监听
+FAIL: 经代理访问 example.com 返回 000
+delay response: 
+FAIL: 延迟接口未返回有效毫秒数
+FAIL: /proxies 里没有自动选择组
+FAIL: 自动选择组类型不是 URLTest
+FAIL: /configs 未显示 rule 模式
+vmess delay response: 
+FAIL: VMess 节点延迟接口未返回有效毫秒数

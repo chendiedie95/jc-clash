@@ -1,0 +1,409 @@
+package com.jcclash
+
+import org.yaml.snakeyaml.DumperOptions
+import org.yaml.snakeyaml.Yaml
+
+/**
+ * 生成 mihomo 的 config.yaml。
+ * 纯 Kotlin（不依赖 Android API），可在 JVM 上单测。
+ *
+ * v2：
+ * - 模式：rule（规则）/ global（全局）/ direct（直连）三档，由界面切换；
+ * - 策略组：PROXY（手动选节点）+ GLOBAL（全局模式用）+ 自动选择
+ *   （url-test，按延迟自动挑最快节点）；节点列表第一项就是“自动选择”；
+ * - external-controller 开在 127.0.0.1:9090，界面测延迟走核心自带的
+ *   REST 接口（/proxies/{节点}/delay），不用另外实现各协议测速。
+ * - DNS 用 fake-ip，走 TUN 时由核心接管 DNS。
+ * 配置里不写 tun:，TUN 由 MiniVpnService 拿 VpnService 的 fd
+ * 直接调 Clash.startTUN() 建立。
+ *
+ * v2.1（分流规则）：
+ * - rule 模式且 Geo 数据库就绪时，rules 按顺序匹配：
+ *   GEOSITE,PRIVATE,DIRECT（局域网/私有地址直连）
+ *   → GEOSITE,CATEGORY-ADS-ALL,REJECT（广告拦截；放 CN 前面，
+ *   不然国内广告域名会被 CN 规则先匹配走直连，拦不住）
+ *   → GEOSITE,CN,DIRECT（国内网站直连）
+ *   → GEOIP,CN,DIRECT,no-resolve（国内 IP 直连）
+ *   → MATCH,PROXY（其余兜底走代理）。
+ * - Geo 数据库（geosite.dat + geoip.metadb，MetaCubeX meta-rules-dat，
+ *   随 APK 打包在 assets 里，启动时拷到 home 目录）缺失或损坏时，
+ *   rule 模式自动退回只有 MATCH,PROXY 的保底规则，保证核心一定能起来，
+ *   界面会提示一句。global / direct 模式不动。
+ * v2.3（分流规则可选 + 广告拦截开关）：
+ * - rule 模式的 rules 由 RoutingRules.rulesFor 算：广告开用 RULES_FULL，
+ *   广告关用 RULES_NO_ADS（去掉拦截那条，其余分流不变）。
+ * - buildConfig 加 4 参数版（..., geoReady, adBlock）；3 参数版默认
+ *   adBlock = true，旧调用（单测、e2e）行为不变。
+ *
+ * 由 ConfigGen.java 迁移而来：类名、包名、公开接口不变。
+ */
+class ConfigGen private constructor() {
+
+    companion object {
+        const val GROUP_NAME = "PROXY"
+        const val GLOBAL_GROUP_NAME = "GLOBAL"
+
+        /** url-test 自动选择策略组的名字，也是节点列表第一项。 */
+        const val AUTO_GROUP_NAME = "自动选择"
+        const val MIXED_PORT = 7890
+
+        /** 核心外部控制端口（本机回环，供界面测延迟用）。 */
+        const val CONTROLLER_PORT = 9090
+
+        /** 延迟测试地址（mihomo 默认测速地址）。 */
+        const val DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
+
+        const val MODE_RULE = "rule"
+        const val MODE_GLOBAL = "global"
+        const val MODE_DIRECT = "direct"
+
+        /** rule 模式 + Geo 数据库就绪时的完整分流规则（按顺序匹配）。 */
+        @JvmField
+        val RULES_FULL: List<String> = listOf(
+            "GEOSITE,PRIVATE,DIRECT",
+            "GEOSITE,CATEGORY-ADS-ALL,REJECT",
+            "GEOSITE,CN,DIRECT",
+            "GEOIP,CN,DIRECT,no-resolve",
+            "MATCH,$GROUP_NAME"
+        )
+
+        /** 懒人规则 + 广告拦截关掉：完整规则去掉拦截那条，其余分流不变。 */
+        @JvmField
+        val RULES_NO_ADS: List<String> = listOf(
+            "GEOSITE,PRIVATE,DIRECT",
+            "GEOSITE,CN,DIRECT",
+            "GEOIP,CN,DIRECT,no-resolve",
+            "MATCH,$GROUP_NAME"
+        )
+
+        /** 保底规则：Geo 数据库缺失/损坏时只用这一条，保证核心一定能起来。 */
+        @JvmField
+        val RULES_FALLBACK: List<String> = listOf("MATCH,$GROUP_NAME")
+
+        /** 默认 rule 模式生成配置（兼容 v1 调用）。 */
+        @JvmStatic
+        fun buildConfig(proxies: List<Map<String, Any?>>): String {
+            return buildConfig(proxies, MODE_RULE, false)
+        }
+
+        /**
+         * 生成完整的 config.yaml 文本。mode 取 rule / global / direct。
+         * geoReady=false 时是 fail-safe 默认：rule 模式也只用保底规则，
+         * 调用方不知道 Geo 数据库状态时核心也不会因为缺数据库起不来。
+         */
+        @JvmStatic
+        fun buildConfig(proxies: List<Map<String, Any?>>, mode: String): String {
+            return buildConfig(proxies, mode, false)
+        }
+
+        /** 生成完整的 config.yaml 文本。geoReady 表示 Geo 数据库是否就绪。 */
+        @JvmStatic
+        fun buildConfig(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean
+        ): String {
+            return buildConfig(proxies, mode, geoReady, true)
+        }
+
+        /** 生成完整的 config.yaml 文本。adBlock=false 时懒人规则去掉广告拦截。 */
+        @JvmStatic
+        fun buildConfig(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean
+        ): String {
+            return buildConfig(proxies, mode, geoReady, adBlock, emptyList())
+        }
+
+        /**
+         * 生成完整的 config.yaml 文本。perAppRules 是分应用指定节点
+         * 的 PROCESS-NAME 规则（PerAppNodes.rulesFor 算出来的），
+         * 只在 rule 模式下拼到 rules 最前面（global / direct 模式
+         * 核心忽略全部规则，拼了也没用）。
+         * v2.3.4：extraGroups 是用户自建策略组（ProxyGroups），
+         * dnsSetting 是自定义 DNS（CustomDns）；两者为空时行为与旧版一致。
+         */
+        @JvmStatic
+        fun buildConfig(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>
+        ): String {
+            return buildConfigFull(proxies, mode, geoReady, adBlock, perAppRules, emptyList(), null)
+        }
+
+        /** v2.3.4：带自建策略组 + 自定义 DNS 的完整版。 */
+        @JvmStatic
+        fun buildConfigWithGroups(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>,
+            extraGroups: List<ProxyGroups.GroupDef>,
+            dnsSetting: CustomDns.DnsSetting?
+        ): String {
+            return buildConfigFull(
+                proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting
+            )
+        }
+
+        /**
+         * v2.3.4 追加：带网站规则 + 自建规则 + 链式代理 + 当前节点 DNS 的完整版。
+         * siteRules：按网站选节点（拼进 rules 最前面）；
+         * extraRules：自建规则（连接记录建的、游戏直连的，优先级最高）；
+         * chainOverrides：链式代理的 dialer-proxy 覆盖；
+         * activeDns：当前节点单独指定的 DNS（没设就用 dnsSetting）。
+         * 四个参数都有默认值，老调用方不用改。
+         */
+        @JvmStatic
+        fun buildConfigWithGroups(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>,
+            extraGroups: List<ProxyGroups.GroupDef>,
+            dnsSetting: CustomDns.DnsSetting?,
+            siteRules: List<SmartGroups.SiteRule>,
+            extraRules: List<String>,
+            chainOverrides: Map<String, String>,
+            activeDns: CustomDns.DnsSetting?
+        ): String {
+            return buildConfigFull(
+                proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
+                siteRules, extraRules, chainOverrides, activeDns
+            )
+        }
+
+        @JvmStatic
+        fun buildConfigFull(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>,
+            extraGroups: List<ProxyGroups.GroupDef>,
+            dnsSetting: CustomDns.DnsSetting?
+        ): String {
+            return buildConfigFull(
+                proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
+                emptyList(), emptyList(), emptyMap(), null
+            )
+        }
+
+        @JvmStatic
+        fun buildConfigFull(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>,
+            extraGroups: List<ProxyGroups.GroupDef>,
+            dnsSetting: CustomDns.DnsSetting?,
+            siteRules: List<SmartGroups.SiteRule>,
+            extraRules: List<String>,
+            chainOverrides: Map<String, String>,
+            activeDns: CustomDns.DnsSetting?
+        ): String {
+            val effectiveMode = if (mode == MODE_RULE || mode == MODE_GLOBAL || mode == MODE_DIRECT) {
+                mode
+            } else {
+                MODE_RULE
+            }
+            val names = SubParser.names(proxies)
+
+            val cfg = LinkedHashMap<String, Any?>()
+            cfg["mixed-port"] = MIXED_PORT
+            cfg["bind-address"] = "127.0.0.1"
+            cfg["allow-lan"] = false
+            cfg["mode"] = effectiveMode
+            // 省内存：日志只记 warning 以上，info 级的逐连接日志不写
+            cfg["log-level"] = "warning"
+            cfg["ipv6"] = false
+            cfg["external-controller"] = "127.0.0.1:$CONTROLLER_PORT"
+
+            val dns = LinkedHashMap<String, Any?>()
+            dns["enable"] = true
+            dns["ipv6"] = false
+            dns["enhanced-mode"] = "fake-ip"
+            dns["fake-ip-range"] = "198.18.0.1/16"
+            // 注意：不要加 fallback——mihomo 的 fallback 默认带 geoip 过滤，
+            // 启动时就必须下载 GeoIP 数据库（手机上首次启动会多一次下载，
+            // 没网时直接导致核心起不来）。只用 nameserver 就够了。
+            // v2.3.4：自定义 DNS（DoH/DoT/明文）在这里换 nameserver，
+            // 没设就用默认的 1.1.1.1 / 8.8.8.8。
+            // v2.3.4 追加：当前节点单独指定了 DNS 就用它的。
+            dns["nameserver"] = ArrayList(
+                CustomDns.nameservers(activeDns ?: dnsSetting)
+            )
+            cfg["dns"] = dns
+
+            // v2.3.4 追加：链式代理——按 dialer-proxy 覆盖给链上的
+            // 节点加出站指向（不改原 map，复制一份再写）。
+            val effectiveProxies = ArrayList<Map<String, Any?>>()
+            for (p in proxies) {
+                val name = p["name"]?.toString()
+                val hop = if (name != null) chainOverrides[name] else null
+                if (hop == null) {
+                    effectiveProxies.add(p)
+                } else {
+                    val copy = LinkedHashMap<String, Any?>(p)
+                    copy["dialer-proxy"] = hop
+                    effectiveProxies.add(copy)
+                }
+            }
+            cfg["proxies"] = ArrayList(effectiveProxies)
+
+            // 自动选择：url-test 组，每 5 分钟测一次，容差 50ms
+            val auto = LinkedHashMap<String, Any?>()
+            auto["name"] = AUTO_GROUP_NAME
+            auto["type"] = "url-test"
+            auto["url"] = DELAY_TEST_URL
+            auto["interval"] = 300
+            auto["tolerance"] = 50
+            auto["proxies"] = ArrayList(names)
+
+            // 手动选节点：成员第一位就是“自动选择”，选它等于交给 url-test
+            val selectable = ArrayList<Any?>()
+            selectable.add(AUTO_GROUP_NAME)
+            selectable.addAll(names)
+            val group = LinkedHashMap<String, Any?>()
+            group["name"] = GROUP_NAME
+            group["type"] = "select"
+            group["proxies"] = selectable
+            // 全局模式走 GLOBAL 组，成员与 PROXY 相同
+            val global = LinkedHashMap<String, Any?>()
+            global["name"] = GLOBAL_GROUP_NAME
+            global["type"] = "select"
+            global["proxies"] = ArrayList(selectable)
+
+            val groups = ArrayList<Map<String, Any?>>()
+            groups.add(auto)
+            groups.add(group)
+            groups.add(global)
+            // v2.3.4：用户自建策略组（url-test / fallback / load-balance / select）
+            for (d in extraGroups) groups.add(ProxyGroups.toYamlMap(d))
+            cfg["proxy-groups"] = groups
+
+            // rule 模式：Geo 数据库就绪用完整分流规则（广告开关决定有没有
+            // 拦截那条），否则只用保底规则；global 模式核心自动走 GLOBAL 组；
+            // direct 模式核心忽略全部规则，全部直连。global / direct 的
+            // rules 内容保持 v2 原样不动。分应用指定节点的规则放最前面。
+            // v2.3.4 追加：自建规则（连接记录建的、游戏直连）优先级最高，
+            // 其次是按网站选节点的规则，再是分应用规则。
+            val rules = ArrayList<String>()
+            if (effectiveMode == MODE_RULE) {
+                rules.addAll(extraRules)
+                rules.addAll(SmartGroups.siteRulesToConfig(siteRules))
+                rules.addAll(perAppRules)
+            }
+            rules.addAll(RoutingRules.rulesFor(effectiveMode, geoReady, adBlock))
+            cfg["rules"] = ArrayList(rules)
+
+            val opts = DumperOptions()
+            opts.defaultFlowStyle = DumperOptions.FlowStyle.BLOCK
+            opts.setAllowUnicode(true)
+            return Yaml(opts).dump(cfg)
+        }
+
+        /**
+         * quickSetup / setupConfig 用的 selected-map JSON：
+         * {"selected-map":{"PROXY":"节点名","GLOBAL":"节点名"}}。
+         * 节点名也可以是“自动选择”。
+         */
+        @JvmStatic
+        fun selectedMapJson(nodeName: String?): String {
+            return "{\"selected-map\":{\"" + GROUP_NAME + "\":" + jsonQuote(nodeName) +
+                ",\"" + GLOBAL_GROUP_NAME + "\":" + jsonQuote(nodeName) + "}}"
+        }
+
+        /**
+         * 指向自研核 SOCKS5 入口的 mihomo 节点条目（2b 第 5 步，DESIGN.md §5.4）。
+         * 只有名字、类型、回环地址与端口——没有 uuid / 公钥 / short-id，
+         * 敏感参数只走结构化通道进自研核，不进配置文件。
+         */
+        @JvmStatic
+        fun socks5Proxy(name: String, port: Int): Map<String, Any?> {
+            val m = LinkedHashMap<String, Any?>()
+            m["name"] = name
+            m["type"] = "socks5"
+            m["server"] = "127.0.0.1"
+            m["port"] = port
+            return m
+        }
+
+        /**
+         * 把节点表里选中节点换成 socks5 条目（按名匹配，只换一条；
+         * 没命中、端口非法时原样返回）。输入不改动，其余节点原样。
+         */
+        @JvmStatic
+        fun replaceSelectedWithSocks5(
+            proxies: List<Map<String, Any?>>,
+            selectedName: String?,
+            port: Int
+        ): List<Map<String, Any?>> {
+            if (selectedName.isNullOrEmpty() || port < 1 || port > 65535) return proxies
+            val out = ArrayList<Map<String, Any?>>(proxies.size)
+            var replaced = false
+            for (p in proxies) {
+                if (!replaced && p["name"]?.toString() == selectedName) {
+                    out.add(socks5Proxy(selectedName, port))
+                    replaced = true
+                } else {
+                    out.add(p)
+                }
+            }
+            return out
+        }
+
+        /**
+         * 整份 config.yaml 文本里的选中节点换成 socks5 条目
+         * （组合启动时重写磁盘配置用；其余顶层键、策略组、规则、
+         * DNS 都不动）。解析失败抛异常，调用方保留原文件、不写坏配置。
+         */
+        @JvmStatic
+        fun replaceSelectedWithSocks5Yaml(
+            yamlText: String,
+            selectedName: String?,
+            port: Int
+        ): String {
+            val loaded = Yaml().load<Any>(yamlText)
+                as? LinkedHashMap<String, Any?>
+                ?: throw Exception("配置解析失败")
+            @Suppress("UNCHECKED_CAST")
+            val proxies = (loaded["proxies"] as? List<*>)
+                ?.mapNotNull { it as? Map<String, Any?> } ?: emptyList()
+            loaded["proxies"] = ArrayList(replaceSelectedWithSocks5(proxies, selectedName, port))
+            val opts = DumperOptions()
+            opts.defaultFlowStyle = DumperOptions.FlowStyle.BLOCK
+            opts.setAllowUnicode(true)
+            return Yaml(opts).dump(loaded)
+        }
+
+        /** 最小 JSON 字符串转义（只处理引号、反斜杠与控制字符）。 */
+        @JvmStatic
+        fun jsonQuote(s: String?): String {
+            if (s == null) return "\"\""
+            val sb = StringBuilder("\"")
+            for (c in s) {
+                when (c) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> {
+                        if (c.code < 0x20) sb.append(String.format("\\u%04x", c.code))
+                        else sb.append(c)
+                    }
+                }
+            }
+            return sb.append("\"").toString()
+        }
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2.7 玻璃按下态：按下时填充变深一点 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true" android:drawable="@drawable/btn_primary_glass_pressed" />
+    <item android:drawable="@drawable/btn_primary_glass" />
+</selector>

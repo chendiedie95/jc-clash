@@ -1,0 +1,155 @@
+== core verify: AAR 哈希校验 + 生成 core-sha256.txt ==
+libmihomo-android-v0.3.22.aar: OK
+libclash.so SHA256: 3381aeca3c683b7527e3e05c14fdc80d61b1f3ba5d364c58a6e371b025b1fa96
+== geo data check ==
+total 13M
+-rw-rw---- 1 root nogroup  134 Dec 21 14:55 core-sha256.txt
+-rw-rw---- 1 root nogroup 8.2M Dec 21 02:23 geoip.metadb
+-rw-rw---- 1 root nogroup   79 Dec 21 02:23 geoip.metadb.sha256sum
+-rw-rw---- 1 root nogroup 4.2M Dec 21 02:22 geosite.dat
+-rw-rw---- 1 root nogroup   78 Dec 21 02:23 geosite.dat.sha256sum
+== extract AAR ==
+total 41M
+-rw-r----- 1 root nogroup 41M Dec 21 14:55 libclash.so
+-rw-r----- 1 root nogroup 14K Dec 21 14:55 libmihomo-jni.so
+== aapt2 compile ==
+== aapt2 link ==
+== kotlinc + javac ==
+== jar + R8 (minify, no obfuscation) ==
+Warning: Resource 'META-INF/versions/9/module-info.class' already exists.
+-rw-rw---- 1 root nogroup 1.1M Feb  1  1980 out/dexdir/classes.dex
+== dexdump smoke check (关键类必须在) ==
+909
+  dex 含 com/jcclash/MainActivity
+  dex 含 com/jcclash/MoreActivity
+  dex 含 com/jcclash/ConnectionsActivity
+  dex 含 com/jcclash/ScanActivity
+  dex 含 com/jcclash/MiniVpnService
+  dex 含 com/jcclash/SubUpdateService
+  dex 含 com/jcclash/GeoData
+  dex 含 com/jcclash/TrafficStats
+  dex 含 com/jcclash/RegionUtil
+  dex 含 com/jcclash/ExitInfo
+  dex 含 com/jcclash/DiagnosisRunner
+  dex 含 com/jcclash/SubStore
+  dex 含 com/jcclash/SubMerge
+  dex 含 com/jcclash/Json
+  dex 含 com/jcclash/CoreVerify
+  dex 含 com/jcclash/CoreUpdate
+  dex 含 com/jcclash/CoreUpdateRunner
+  dex 含 com/jcclash/AppUpdate
+  dex 含 com/jcclash/AppUpdateRunner
+  dex 含 com/jcclash/AppUpdateInstallReceiver
+  dex 含 com/jcclash/QrScan
+  dex 含 com/jcclash/NetGuard
+  dex 含 com/jcclash/ConnectionsClient
+  dex 含 com/jcclash/FriendEvents
+  dex 含 com/jcclash/FriendEventPoller
+  dex 含 com/jcclash/HiddenFriendAlert
+  dex 含 com/jcclash/FriendEventNotifier
+  dex 含 com/jcclash/FriendEventScheduler
+  dex 含 com/jcclash/FriendEventReceiver
+  dex 含 com/jcclash/FriendEventService
+  dex 含 com/jcclash/ProtocolFilter
+  dex 含 com/jcclash/SubDisplay
+  dex 含 com/jcclash/RoutingRules
+  dex 含 com/jcclash/ProxyLifecycle
+  dex 含 com/jcclash/ProxyGroups
+  dex 含 com/jcclash/CustomDns
+  dex 含 com/jcclash/AutoOps
+  dex 含 com/jcclash/HistoryReports
+  dex 含 com/jcclash/SyncShare
+  dex 含 com/jcclash/PerfKit
+  dex 含 com/jcclash/BeautyKit
+  dex 含 com/jcclash/AdaptiveKit
+  dex 含 com/jcclash/LockscreenWidgetProvider
+  dex 含 com/jcclash/McpServer
+  dex 含 com/jcclash/SmartGroups
+  dex 含 com/jcclash/ConnRuleBuilder
+  dex 含 com/jcclash/SubQr
+  dex 含 com/jcclash/BandwidthTest
+  dex 含 com/jcclash/TrafficThreshold
+  dex 含 com/jcclash/SpeedMeter
+  dex 含 com/jcclash/AppShortcuts
+  dex 含 com/jcclash/LeakCheck
+  dex 含 com/jcclash/StableFailover
+  dex 含 com/jcclash/ScenePresets
+  dex 含 com/jcclash/ProxyChain
+  dex 含 com/jcclash/ExitAlign
+  dex 含 com/jcclash/RuleTrace
+  dex 含 com/jcclash/SeamlessSwitch
+  dex 含 com/jcclash/DelayArchive
+  dex 含 com/jcclash/SsidAuto
+  dex 含 com/jcclash/SubDiff
+  dex 含 com/jcclash/NodeNotes
+  dex 含 com/jcclash/GlobeMath
+  dex 含 com/jcclash/GameRulePrompt
+  dex 含 com/jcclash/SubRewrite
+  dex 含 com/jcclash/ProtocolFailover
+  dex 含 com/jcclash/MemStats
+  dex 含 com/jcclash/ProxyMode
+  dex 含 com/jcclash/SpeedTestAlarm
+  dex 含 com/jcclash/SlotAlarm
+  dex 含 com/jcclash/RuleUpdate
+  dex 含 com/jcclash/WebdavSync
+  dex 含 com/jcclash/PerAppTraffic
+  dex 含 com/jcclash/SpeedTestScheduler
+  dex 含 com/jcclash/SpeedTestReceiver
+  dex 含 com/jcclash/SpeedTestService
+  dex 含 com/jcclash/SlotScheduler
+  dex 含 com/jcclash/SlotSwitchReceiver
+  dex 含 com/jcclash/NodeSwitcher
+  dex 含 com/jcclash/RuleUpdateScheduler
+  dex 含 com/jcclash/RuleUpdateReceiver
+  dex 含 com/jcclash/RuleUpdateService
+  dex 含 com/jcclash/WebdavSyncRunner
+  dex 含 com/jcclash/PerAppTrafficReader
+  dex 含 com/jcclash/NetInfo
+  dex 含 com/jcclash/LogPanel
+  dex 含 com/jcclash/BentoHome
+  dex 含 com/jcclash/NodeMap
+  dex 含 com/jcclash/RuleSources
+  dex 含 com/jcclash/LanSync
+  dex 含 com/jcclash/GlassKit
+  dex 含 com/jcclash/GlassBackgroundView
+  dex 含 com/jcclash/SkinApplier
+  dex 含 com/jcclash/BentoActivity
+  dex 含 com/jcclash/NodeMapActivity
+  dex 含 com/jcclash/GlobeActivity
+  dex 含 com/jcclash/GlobeView
+  dex 含 io/github/oviron/libmihomo/Clash
+== add dex + native libs (.so 用 deflate 压缩存放) ==
+== zipalign ==
+== apksigner (release) ==
+== verify ==
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+package: name='com.jcclash' versionCode='10' versionName='2.3.5' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.WAKE_LOCK'
+    11780  1980-01-01 00:00   AndroidManifest.xml
+    15660  1980-01-01 00:00   resources.arsc
+      134  1980-01-01 00:00   assets/core-sha256.txt
+  8537284  1980-01-01 00:00   assets/geoip.metadb
+       79  1980-01-01 00:00   assets/geoip.metadb.sha256sum
+  4377990  1980-01-01 00:00   assets/geosite.dat
+       78  1980-01-01 00:00   assets/geosite.dat.sha256sum
+  1110640  1980-02-01 00:00   classes.dex
+ 42235008  2026-12-21 14:55   lib/arm64-v8a/libclash.so
+    13848  2026-12-21 14:55   lib/arm64-v8a/libmihomo-jni.so
+APK 内 libclash.so 哈希一致：3381aeca3c683b7527e3e05c14fdc80d61b1f3ba5d364c58a6e371b025b1fa96
+-rw-rw---- 1 root nogroup 20M Dec 21 14:59 out/jc-clash-release.apk
+67a2b8bbfe3f411a5b68b3914eb3702d  out/jc-clash-release.apk
+13aa44f7904938ec5befab8016325d333aeb72f15d78a76a34a11924752c04bf  out/jc-clash-release.apk
+BUILD OK: out/jc-clash-release.apk

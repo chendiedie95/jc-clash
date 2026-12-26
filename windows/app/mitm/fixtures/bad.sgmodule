@@ -1,0 +1,19 @@
+#!name=坏格式示例
+#!desc=故意写错的模块：正则非法、类型未知、脚本 http、域名非法
+
+[MITM]
+hostname = %APPEND% not a domain!!, *.ok.example.com
+
+[URL Rewrite]
+^https?://api\.example\.com/v1/ads - reject-nope
+^https?://bad-regex[/v1/ads - reject
+^https?://api\.example\.com/v1/ok - reject-200
+
+[Header Rewrite]
+http-request ^https?://api\.example\.com/ header-magic X-Test 1
+
+[Script]
+bad = type=http-response, pattern=^https://api\.example\.com/, script-path=http://example.com/x.js
+
+[Host]
+api.example.com = 999.999.999.999

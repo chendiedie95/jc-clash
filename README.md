@@ -4,7 +4,7 @@ A minimal Clash client built on the open-source [mihomo](https://github.com/Meta
 
 The home screen has only three things: subscriptions, node selection, and the power switch. Everything else lives on the second screen, so the main screen stays uncluttered.
 
-Current version: **v2.3.7** — Android and Windows are updated and released in sync.
+Current version: **v2.4.0** — Android and Windows are updated and released in sync.
 
 ## Download
 
@@ -13,7 +13,7 @@ Current version: **v2.3.7** — Android and Windows are updated and released in 
 - **Mirrors**: APK mirror via jsDelivr ([jc-clash-release.apk](https://cdn.jsdelivr.net/gh/chendiedie95/jc-clash-releases@master/jc-clash-release.apk), source: [jc-clash-releases](https://github.com/chendiedie95/jc-clash-releases)); software mirror at [jian.loc.cc/software](https://jian.loc.cc/software/)
 - A Cloudflare R2 mirror for Windows downloads is in progress (not live yet).
 
-## Features (v2.3.7)
+## Features (v2.4.0)
 
 - **Subscriptions**: paste a subscription link to import; supports Clash YAML and `vless` / `vmess` / `ss` / `trojan` / `hy2` / `tuic` / `socks5` / `http` / `anytls` / `trusttunnel` links, plus `sub://` links; auto-refresh (every 6 / 12 / 24 hours, and on launch); multiple subscriptions; import by scanning a QR code or from the clipboard
 - **Nodes**: latency tests (TCP first, then CONNECT through the proxy, ICMP optional), auto-select (fastest node), favorites pinned to the top, filter by region, sort by latency, live availability checks (real traffic through the node — dead or jittery nodes are flagged), 7-day stability records
@@ -40,8 +40,19 @@ Current version: **v2.3.7** — Android and Windows are updated and released in 
 - Proxy traffic and the app's own traffic are counted separately.
 - The anti-tamper checks prove the app itself is clean (core verification, network allowlist) — they do not monitor anyone else; the connection log only shows this device's own connections.
 
+## Source structure
+
+- `android/` — Android app (Kotlin): `app/` (UI + logic), `build.sh`, `docs/` (release notes), `test/` (JVM unit tests + e2e configs)
+- `windows/` — Windows app (Go): `app/` (single program + embedded web UI + tray), `build.sh`, `testdata/`, `tools/`
+
+What is **not** in this repo, and how to get it when building from source:
+
+- Android `libs/` (libmihomo AAR, jc-core AAR, third-party jars) — fetch the libmihomo AAR from the [jcgo-downloads mirror](https://github.com/chendiedie95/jcgo-downloads) or the release page; rebuild `jc-core.aar` from the jc-core source with gomobile (the Windows `app/go.mod` points at a local `../../jc-core` checkout, and Android `build.sh` does the same when the NDK is present)
+- Windows `app/core/` (embedded mihomo binaries) — the app downloads its core through the built-in core updater on first run
+- The release signing keystore is never committed; `build.sh` generates a fresh keystore in a new checkout, so a locally rebuilt APK is signed with a different key and cannot upgrade the released v2.4.0 APK in place
+
 ## Tech
 
-- Core: mihomo v1.19.35
+- Core: mihomo v1.19.36
 - Android: Kotlin; Windows: Go
 - Package name (Android): `com.jcclash`; executable (Windows): `JCClash.exe`

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开关光晕扩散的一圈：蓝边圆环（无填充），动画时从开关大小放大淡出。
+     深色下用加亮的蓝字色 #5B9BFF，和效果图里的光晕一致。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <stroke
+        android:width="2dp"
+        android:color="@color/brand_blue_text" />
+    <solid android:color="@android:color/transparent" />
+</shape>

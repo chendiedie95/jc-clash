@@ -1,0 +1,47 @@
+PASS: rule 配置含 url-test 自动选择组
+PASS: rule 配置开了外部控制端口
+PASS: xray 10086 端口已监听
+PASS: mihomo mixed-port 7890 已监听
+PASS: mihomo 外部控制 9090 已监听
+PASS: 经 VLESS 代理访问 example.com 返回 200
+delay response: {"delay":865}
+PASS: 延迟接口返回 865ms
+PASS: /proxies 里有自动选择组
+PASS: 自动选择组类型是 URLTest
+PASS: /configs 显示 rule 模式
+vmess delay response: {"delay":865}
+PASS: VMess 节点延迟接口返回 865ms
+PASS: 强制切到 VMess 后访问 example.com 返回 200（流量走了 VMess）
+PASS: /proxies 里有 AnyTLS 节点
+PASS: 生成的配置含 anytls 类型
+PASS: 生成的配置含 vmess 类型
+PASS: 停掉 xray 后代理返回 000（流量确实走了 VLESS，不是直连）
+PASS: global 模式启动，/configs 显示 global
+PASS: direct 模式启动，/configs 显示 direct
+PASS: geo 规则配置含 GEOSITE,CN,DIRECT
+PASS: geo 规则配置含广告拦截
+PASS: geo 规则配置含 GEOIP,CN,DIRECT
+PASS: 国外域名 example.com 走代理（200 且进了 xray 日志）
+FAIL: baidu.com 未直连（code=000）
+PASS: 广告域名 doubleclick 被拦截（000 且没进 xray 日志）
+PASS: 国内 IP 223.5.5.5 直连（404 且没进 xray 日志）
+PASS: 关广告后配置里没有广告拦截规则
+PASS: 关广告后配置仍有 GEOSITE,CN,DIRECT
+PASS: 广告拦截关掉后 doubleclick 走代理（301 且进了 xray 日志）
+PASS: 诊断目标 Google generate_204 经代理返回 204
+PASS: 诊断目标 GitHub 经代理返回 200
+PASS: 出口查询 ipinfo.io 经代理返回国家字段
+PASS: 下载测速地址经代理返回 200
+INFO: 流媒体 Netflix 经代理返回 HTTP 200（只记录，不判定解锁状态随出口 IP 而定）
+PASS: /connections 快照返回 connections 字段
+PASS: 快照里有正在进行的 httpbin.org 连接
+PASS: 快照里连接的规则是 Match
+WS 快照 1：1 个连接
+  首条：host=httpbin.org rule=Match chains=['本地测试-VLESS', '自动选择', 'PROXY']
+WS 快照 2：1 个连接
+  首条：host=httpbin.org rule=Match chains=['本地测试-VLESS', '自动选择', 'PROXY']
+WS OK：收到 2 条合法快照
+PASS: /connections WebSocket 流返回合法快照
+PASS: 无数据库时保底配置启动，/configs 显示 rule
+INFO: 完整规则配置在无数据库目录下：核心启动失败（需数据库才起得来）
+E2E: 36 通过，1 失败

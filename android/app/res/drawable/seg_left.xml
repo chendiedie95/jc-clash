@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分段按钮左段：选中天蓝底，未选中透明（透出外框白底） -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:drawable="@drawable/seg_left_on" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

@@ -1451,7 +1451,7 @@
             android:background="@drawable/menu_card"
             android:tag="glass_menu"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="16dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -1524,7 +1524,7 @@
             android:background="@drawable/menu_card"
             android:tag="glass_menu"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="16dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -1597,7 +1597,7 @@
             android:background="@drawable/menu_card"
             android:tag="glass_menu"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="16dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -1632,15 +1632,6 @@
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
                 android:text="@string/section_sub_diff"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_subrewrite"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_sub_merge"
                 android:textColor="@color/ink" />
 
             <Button
@@ -1688,7 +1679,7 @@
             android:background="@drawable/menu_card"
             android:tag="glass_menu"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="16dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -1744,15 +1735,6 @@
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_rulesrc"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_rule_sources"
-                android:textColor="@color/ink" />
-
-            <Button
                 android:id="@+id/btn_plus_ruleupdate"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -1770,7 +1752,7 @@
             android:background="@drawable/menu_card"
             android:tag="glass_menu"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="16dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -1808,39 +1790,21 @@
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_mcp"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_mcp"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_lansync"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_lan_sync"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_websync"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_webdav"
-                android:textColor="@color/ink" />
-
-            <Button
                 android:id="@+id/btn_plus_proxymode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
                 android:text="@string/section_tun_mode"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_advanced_tools"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/more_advanced_tools"
                 android:textColor="@color/ink" />
 
         </LinearLayout>

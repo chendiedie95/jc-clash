@@ -96,6 +96,7 @@
     <string name="more_group_nodes">节点与订阅</string>
     <string name="more_group_auto">自动化</string>
     <string name="more_group_tools">外观与工具</string>
+    <string name="more_advanced_tools">高级工具 ›</string>
     <string name="section_log_panel">日志面板</string>
     <string name="action_more">更多 ›</string>
     <string name="title_more">更多功能</string>
@@ -202,6 +203,7 @@
     <string name="skylark_download">下载</string>
     <string name="skylark_today_prefix">今日</string>
     <string name="skylark_today_zero">今日 0 B</string>
+    <string name="skylark_today_title">今日流量</string>
     <string name="skylark_rules_title">分流规则</string>
     <string name="skylark_rules_manage">管理规则</string>
     <string name="skylark_rules_custom_title">自建规则</string>

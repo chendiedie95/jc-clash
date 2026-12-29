@@ -141,7 +141,6 @@ class MoreActivity : Activity() {
         findViewById<View>(R.id.btn_v234_glass).setOnClickListener { showLiquidGlassDialog() }
 
         // ---- v2.3.4 追加新功能入口 ----
-        findViewById<View>(R.id.btn_plus_mcp).setOnClickListener { showMcpDialog() }
         findViewById<View>(R.id.btn_plus_subqr).setOnClickListener { showSubQrDialog() }
         findViewById<View>(R.id.btn_plus_bandwidth).setOnClickListener { showBandwidthDialog() }
         findViewById<View>(R.id.btn_plus_perproxy).setOnClickListener { showPerProxyDnsDialog() }
@@ -156,13 +155,10 @@ class MoreActivity : Activity() {
         findViewById<View>(R.id.btn_plus_netinfo).setOnClickListener { showNetInfoDialog() }
         findViewById<View>(R.id.btn_plus_log).setOnClickListener { showLogDialog() }
         findViewById<View>(R.id.btn_plus_proxymode).setOnClickListener { showProxyModeDialog() }
-        findViewById<View>(R.id.btn_plus_lansync).setOnClickListener { showLanSyncDialog() }
-        findViewById<View>(R.id.btn_plus_rulesrc).setOnClickListener { showRuleSourceDialog() }
+        findViewById<View>(R.id.btn_advanced_tools).setOnClickListener { showAdvancedToolsDialog() }
         findViewById<View>(R.id.btn_plus_ruleupdate).setOnClickListener { checkRuleUpdateNow() }
         findViewById<View>(R.id.btn_plus_timeslots).setOnClickListener { showTimeSlotsDialog() }
-        findViewById<View>(R.id.btn_plus_websync).setOnClickListener { showWebdavDialog() }
         findViewById<View>(R.id.btn_plus_apptraffic).setOnClickListener { showAppTrafficDialog() }
-        findViewById<View>(R.id.btn_plus_subrewrite).setOnClickListener { showSubRewriteDialog() }
         findViewById<View>(R.id.btn_plus_mem).setOnClickListener { showMemDialog() }
         findViewById<View>(R.id.btn_plus_bento).setOnClickListener {
             startActivity(Intent(this, BentoActivity::class.java))
@@ -975,6 +971,36 @@ class MoreActivity : Activity() {
             }
             .setNegativeButton("取消", null)
             )
+    }
+
+    /**
+     * 高级工具二级入口：MCP / 规则源 / 订阅重写 / WebDAV / 局域网同步
+     * 从“更多”首页移进这个对话框。“更多”首页只留日常用的 4 组
+     * （报告、诊断、节点、自动化）+ 外观与工具里的皮肤/玻璃/卡片主页/TUN。
+     * 对话框里的按钮 id 与原来一样，点一个先关本对话框、再开对应的设置框。
+     */
+    private fun showAdvancedToolsDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_advanced_tools, null)
+        val dialog = SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle(getString(R.string.more_advanced_tools))
+            .setView(view)
+            .setNegativeButton("关闭", null)
+            )
+        view.findViewById<View>(R.id.btn_plus_mcp).setOnClickListener {
+            dialog.dismiss(); showMcpDialog()
+        }
+        view.findViewById<View>(R.id.btn_plus_rulesrc).setOnClickListener {
+            dialog.dismiss(); showRuleSourceDialog()
+        }
+        view.findViewById<View>(R.id.btn_plus_subrewrite).setOnClickListener {
+            dialog.dismiss(); showSubRewriteDialog()
+        }
+        view.findViewById<View>(R.id.btn_plus_websync).setOnClickListener {
+            dialog.dismiss(); showWebdavDialog()
+        }
+        view.findViewById<View>(R.id.btn_plus_lansync).setOnClickListener {
+            dialog.dismiss(); showLanSyncDialog()
+        }
     }
 
     // ---- v2.3.4 追加：MCP 服务 ----

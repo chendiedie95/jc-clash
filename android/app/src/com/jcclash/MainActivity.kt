@@ -80,6 +80,8 @@ class MainActivity : Activity() {
     private lateinit var llServerCard: View
     private lateinit var tvServerName: TextView
     private lateinit var tvServerProto: TextView
+    private lateinit var tvServerFlag: TextView
+    private lateinit var tvServerDelay: TextView
     private lateinit var tvModeDesc: TextView
     private lateinit var btnModeSmart: TextView
     private lateinit var btnModeGlobal: TextView
@@ -247,6 +249,8 @@ class MainActivity : Activity() {
         llServerCard = findViewById(R.id.ll_server_card)
         tvServerName = findViewById(R.id.tv_server_name)
         tvServerProto = findViewById(R.id.tv_server_proto)
+        tvServerFlag = findViewById(R.id.tv_server_flag)
+        tvServerDelay = findViewById(R.id.tv_server_delay)
         tvModeDesc = findViewById(R.id.tv_mode_desc)
         btnModeSmart = findViewById(R.id.btn_mode_smart)
         btnModeGlobal = findViewById(R.id.btn_mode_global)
@@ -467,19 +471,32 @@ class MainActivity : Activity() {
                 }
             }
 
-        // 长按节点收藏 / 取消收藏（收藏的置顶显示；“自动选择”不能收藏）
+        // 长按节点弹操作菜单：测速 / 收藏 / 复制链接 / 删除
+        // （原来长按只切收藏；删除暂未实现——节点来自订阅，更新后会回来）
         lvNodes.onItemLongClickListener =
             AdapterView.OnItemLongClickListener { _, _, pos, _ ->
                 val item = adapter.getItemAt(pos)
                 if (item.isAuto) return@OnItemLongClickListener true
-                val fav = prefs.getStringSet("fav_nodes", null) ?: emptySet()
-                val updated = FavoriteNodes.toggle(fav, item.name)
-                prefs.edit().putStringSet("fav_nodes", updated).apply()
-                toast(
-                    if (updated.contains(item.name)) "已收藏：" + item.name
-                    else "已取消收藏：" + item.name
+                val isFav = (prefs.getStringSet("fav_nodes", null) ?: emptySet())
+                    .contains(item.name)
+                val options = arrayOf(
+                    "测速",
+                    if (isFav) "取消收藏" else "收藏",
+                    "复制链接",
+                    "删除"
                 )
-                refreshNodeList()
+                SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+                    .setTitle(item.name)
+                    .setItems(options) { _, which ->
+                        when (which) {
+                            0 -> testSingleNode(item)
+                            1 -> toggleFavoriteNode(item)
+                            2 -> copyNodeLink(item)
+                            3 -> toast("删除节点暂未实现：节点来自订阅，更新后会回来")
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    )
                 true
             }
 
@@ -1656,6 +1673,71 @@ class MainActivity : Activity() {
 
     // ---- 延迟测试 ----
 
+    /**
+     * 长按菜单：只测这一个节点（复用 runDelayTest 里单节点的测法
+     * measureNode；全量测速跑着时不重复测）。
+     */
+    private fun testSingleNode(item: NodeAdapter.NodeItem) {
+        val mode = DelayTester.parseMode(prefs.getString(DelayTester.PREF_DELAY_MODE, null))
+        if (mode != DelayTester.Mode.TCP && mode != DelayTester.Mode.ICMP && !MiniVpnService.running) {
+            toast("先启动代理再测速（TCP / ICMP 测速不用开代理，在“更多”里切测速方式）")
+            return
+        }
+        if (delayTestRunning) {
+            toast("正在测速…")
+            return
+        }
+        delayTestRunning = true
+        toast("正在测速：" + item.name)
+        NetGuard.record(filesDir, "测延迟", "127.0.0.1:9090", "本机接口")
+        Thread {
+            val testUrl = DelayTester.resolveTestUrl(
+                prefs.getString(DelayTester.PREF_DELAY_URL_PRESET, null),
+                prefs.getString(DelayTester.PREF_DELAY_URL_CUSTOM, null)
+            )
+            val measured = try {
+                measureNode(item, mode, testUrl)
+            } catch (e: Exception) {
+                null
+            }
+            delayTestRunning = false
+            runOnUiThread {
+                if (measured == null) {
+                    toast("测速失败")
+                    return@runOnUiThread
+                }
+                item.setDelayResult(measured.first, measured.second, measured.third)
+                refreshNodeRow(item)
+                updateServerCard()
+            }
+        }.start()
+    }
+
+    /** 长按菜单：收藏 / 取消收藏（原来长按直接干的就是这件事，逻辑原样）。 */
+    private fun toggleFavoriteNode(item: NodeAdapter.NodeItem) {
+        val fav = prefs.getStringSet("fav_nodes", null) ?: emptySet()
+        val updated = FavoriteNodes.toggle(fav, item.name)
+        prefs.edit().putStringSet("fav_nodes", updated).apply()
+        toast(
+            if (updated.contains(item.name)) "已收藏：" + item.name
+            else "已取消收藏：" + item.name
+        )
+        refreshNodeList()
+    }
+
+    /** 长按菜单：复制节点分享链接（SyncShare.nodeShareUri；Hy2/TUIC 等暂不支持）。 */
+    private fun copyNodeLink(item: NodeAdapter.NodeItem) {
+        val map = proxies.firstOrNull { it["name"]?.toString() == item.name }
+        val uri = SyncShare.nodeShareUri(map)
+        if (uri.isNullOrEmpty()) {
+            toast("这个协议暂不支持分享链接")
+            return
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("JCGo 节点", uri))
+        toast("节点链接已复制")
+    }
+
     private fun runDelayTest() {
         // 测速方式在“更多”里选（默认自动）；TCP 直连服务器握手、ICMP 调系统
         // ping，开关没开也能测
@@ -2492,7 +2574,13 @@ class MainActivity : Activity() {
         if (MiniVpnService.lifecycle.isAlive()) restartProxy()
     }
 
-    /** 服务器卡片：当前节点名 + 协议（自动选择显示“自动（按延迟最快）”）。 */
+    /**
+     * 服务器卡片：当前节点名 + 协议 + 国旗 + 延迟
+     * （自动选择显示“自动（按延迟最快）”，不挂国旗、不显示延迟）。
+     * 延迟取自测速结果：没测过留空、不写假数；<150ms 绿、<300ms 黄、以上红。
+     * 测速结果每出一个就调一次 updateServerCard（定时刷新里），延迟进
+     * 去重 key，变了才重画。
+     */
     private fun updateServerCard() {
         val name = selectedNode ?: ConfigGen.AUTO_GROUP_NAME
         val proto = if (name == ConfigGen.AUTO_GROUP_NAME) {
@@ -2501,12 +2589,42 @@ class MainActivity : Activity() {
             val map = proxies.firstOrNull { it["name"]?.toString() == name }
             if (map != null) ProtocolFilter.labelFor(ProtocolFilter.typeOf(map)) else ""
         }
-        val key = "$name|$proto"
+        val flag = if (name == ConfigGen.AUTO_GROUP_NAME) "" else RegionUtil.flagFor(name)
+        val delayMs = if (name == ConfigGen.AUTO_GROUP_NAME) null
+        else allNodeItems.firstOrNull { it.name == name }?.delayMs
+        val delayText = when {
+            delayMs == null -> ""
+            delayMs < 0 -> "不通"
+            else -> delayMs.toString() + "ms"
+        }
+        val key = "$name|$proto|$flag|$delayText"
         if (key == lastServerCardText) return
         lastServerCardText = key
         tvServerName.text = name
         tvServerProto.text = proto
         tvServerProto.visibility = if (proto.isEmpty()) View.GONE else View.VISIBLE
+        if (flag.isEmpty()) {
+            tvServerFlag.visibility = View.GONE
+        } else {
+            tvServerFlag.text = flag
+            tvServerFlag.visibility = View.VISIBLE
+        }
+        if (delayMs == null) {
+            tvServerDelay.visibility = View.GONE
+        } else {
+            tvServerDelay.text = delayText
+            tvServerDelay.setTextColor(
+                resources.getColor(
+                    when {
+                        delayMs < 0 -> R.color.red_warn
+                        delayMs < 150 -> R.color.green_on
+                        delayMs < 300 -> R.color.amber_mid
+                        else -> R.color.red_warn
+                    }
+                )
+            )
+            tvServerDelay.visibility = View.VISIBLE
+        }
     }
 
     /** 规则页：当前模式 + 说明 + 广告拦截状态 + 自建规则列表 + 规则集订阅。 */

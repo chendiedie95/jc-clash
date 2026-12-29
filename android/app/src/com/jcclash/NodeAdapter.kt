@@ -211,6 +211,7 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         v.alpha = if (!item.isAuto && !selected && greyedNames.contains(item.name)) 0.45f else 1.0f
         val tvName = v.findViewById<TextView>(R.id.tv_node_name)
         val tvSub = v.findViewById<TextView>(R.id.tv_node_sub)
+        val tvProto = v.findViewById<TextView>(R.id.tv_node_proto)
         val tvStability = v.findViewById<TextView>(R.id.tv_node_stability)
         val tvBadge = v.findViewById<TextView>(R.id.tv_node_badge)
         val tvDelay = v.findViewById<TextView>(R.id.tv_node_delay)
@@ -227,6 +228,16 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
             tvSub.visibility = View.VISIBLE
         } else {
             tvSub.visibility = View.GONE
+        }
+        // 协议小字：名字下面一行写协议（VLESS / Trojan / SS…），
+        // 与右边的协议徽章是同一份数据；协议为空或“自动选择”时隐藏这行。
+        // 注意：labelFor 对未知协议返回“其他”，所以先判原始 proto 非空，
+        // 拿不到协议就留空、不写“其他”凑数。
+        if (!item.isAuto && item.proto.isNotBlank()) {
+            tvProto.text = ProtocolFilter.labelFor(item.proto)
+            tvProto.visibility = View.VISIBLE
+        } else {
+            tvProto.visibility = View.GONE
         }
         // 稳定性：近 7 天可用率（7 天内没测过就不显示这行，别瞎写）
         if (!item.isAuto && item.stabilityText != null) {

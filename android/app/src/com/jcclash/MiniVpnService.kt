@@ -568,6 +568,13 @@ class MiniVpnService : VpnService() {
                 .setAction(NodeSwitchReceiver.ACTION_SHOW_LIST),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        // 通知栏快捷切模式：规则 → 全局 → 直连循环切一次，不用进 App
+        val modePi = PendingIntent.getBroadcast(
+            this, 2,
+            Intent(this, ModeSwitchReceiver::class.java)
+                .setAction(ModeSwitchReceiver.ACTION_CYCLE_MODE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val nb: Notification.Builder = Notification.Builder(this, CHANNEL_ID)
         return nb.setContentTitle("JCGo")
             .setContentText(text)
@@ -584,6 +591,11 @@ class MiniVpnService : VpnService() {
                 android.R.drawable.ic_menu_sort_by_size,
                 "换节点",
                 switchPi
+            )
+            .addAction(
+                android.R.drawable.ic_menu_preferences,
+                "切模式",
+                modePi
             )
             .build()
     }

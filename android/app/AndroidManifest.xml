@@ -200,6 +200,14 @@
         </receiver>
 
         <receiver
+            android:name=".ModeSwitchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_CYCLE_MODE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".AppUpdateInstallReceiver"
             android:exported="false" />
 

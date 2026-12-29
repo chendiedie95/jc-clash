@@ -2472,12 +2472,21 @@ func writeJSON(w http.ResponseWriter, v interface{}) {
 func apiStatus(w http.ResponseWriter, r *http.Request) {
 	app.mu.Lock()
 	defer app.mu.Unlock()
+	// 当前节点直接读本机状态：每次切节点（手动、自动切备、订阅导入）
+	// 都会同步更新 state.SelectedNode，与核心 PROXY 组的选择一致；
+	// 原来每秒调一次 ctlProxiesLocked() 拉全量 /proxies 再只取 now，
+	// 白白多一次控制器往返 + 整份 JSON 解析。SelectedNode 为空时
+	// （如核心被外部改过）再回落到控制器现查。未运行时 now 保持 ""，
+	// 界面显示 "—"，与原来一致。
 	now := ""
 	if app.running {
-		// 注意：这里已持 app.mu，必须调 ctlProxiesLocked（不重拿锁）；
-		// 调 ctlProxies() 会经 currentCore() 再拿一次 mu 而死锁。
-		if _, n, err := app.ctlProxiesLocked(); err == nil {
-			now = n
+		now = app.state.SelectedNode
+		if now == "" {
+			// 注意：这里已持 app.mu，必须调 ctlProxiesLocked（不重拿锁）；
+			// 调 ctlProxies() 会经 currentCore() 再拿一次 mu 而死锁。
+			if _, n, err := app.ctlProxiesLocked(); err == nil {
+				now = n
+			}
 		}
 	}
 	tUp, tDown := app.todayTraffic()

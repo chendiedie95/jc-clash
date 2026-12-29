@@ -58,11 +58,21 @@ class MiniVpnService : VpnService() {
         /**
          * VpnService.protect(fd) 失败累计次数：AAR 的 TunInterface.protect
          * 返回 void、没有错误通道，只能计数 + 记日志。protect 失败会让
-         * 核心出站连接进 TUN 形成环路、CPU 打满，是整机卡死的候选之一。
+         * 核心出站连接进 TUN 形成环路、CPU 打满，是整机卡死/重启的元凶。
          */
         @JvmField
         @Volatile
         var protectFailCount: Int = 0
+
+        /**
+         * protect 连续失败达到这个次数就自动停代理（防环路烧机）：
+         * protect 失败 = 核心出站连接没绕过 VPN，进 TUN 后又回到核心，
+         * 形成环路、CPU 打满、内存暴涨，手机会卡死甚至热重启。
+         * 之前只计数不处理，环路能一直跑到手机重启；现在到阈值就
+         * 主动停 TUN、停核心，并把原因写进 lastError 让界面显示。
+         * 阈值 10 次：偶发一两次失败（系统忙）不误杀，持续失败才停。
+         */
+        const val PROTECT_FAIL_LIMIT = 10
 
         @JvmField
         @Volatile
@@ -100,6 +110,9 @@ class MiniVpnService : VpnService() {
     /** 停 TUN 只做一次的 guard：onDestroy 与过期启动线程的收尾可能同时调 stopTun。 */
     private val tunStopGuard = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    /** protect 失败到阈值时只触发一次自动停：native 线程可能连续调 protect，防重复抛停。 */
+    private val protectStopPosted = java.util.concurrent.atomic.AtomicBoolean(false)
+
     // TunInterface 不能直接由本类实现：VpnService.protect(int) 返回 boolean，
     // 而 TunInterface.protect(int) 返回 void，签名冲突。用一个桥接对象转发。
     private val tunBridge = object : TunInterface {
@@ -109,6 +122,19 @@ class MiniVpnService : VpnService() {
             if (!this@MiniVpnService.protect(fd)) {
                 protectFailCount++
                 Log.w("JCGo", "VpnService.protect($fd) failed (count=$protectFailCount)")
+                // 防环路烧机：protect 持续失败 = 核心出站一直在进 TUN
+                // 绕圈，CPU 打满、手机会卡死甚至热重启。之前只计数不处理，
+                // 环路能一直跑到手机重启；现在到阈值就主动停代理。
+                // 注意：protect 是 Go 核心在 native 线程里调的，不能直接
+                // 在这里调 stopNow()（会堵 native 线程），抛到主线程去停。
+                if (protectFailCount >= PROTECT_FAIL_LIMIT &&
+                    protectStopPosted.compareAndSet(false, true)
+                ) {
+                    lastError = "代理保护失败（出站连接无法绕过 VPN，已自动停止以保护手机；请切换节点或重启代理再试）"
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        stopNow()
+                    }
+                }
             }
         }
 
@@ -150,6 +176,10 @@ class MiniVpnService : VpnService() {
         // 已在启动/在跑时不再另起线程（旧 bug：只认 running，启动中途
         // 再点“开”会另起一个 doStart 线程，两个线程抢着写状态）。
         val token = lifecycle.requestStart() ?: return START_STICKY
+        // 新一次启动：protect 失败计数清零（上一轮的失败不带到这一轮，
+        // 否则刚启动就可能因旧计数直接触发自动停）。
+        protectFailCount = 0
+        protectStopPosted.set(false)
         if (intent != null) {
             currentNode = intent.getStringExtra("node")
             // v2.3.4：代理模式（MainActivity 按 prefs 里的 proxy_mode 传）

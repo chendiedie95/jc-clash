@@ -504,6 +504,15 @@ object MoreFeaturesTest {
         check("1.2.3.4:80" == c2.host, "连接：没域名时显示目标地址")
         check("DIRECT" == c2.node, "连接：直连节点显示 DIRECT")
 
+        // chainsOut：一次解析同时拿完整 chains（MihomoCore 原来为此
+        // 把整份 JSON 解析第二遍）；不传时老行为不变。
+        val chainsOut = HashMap<String, List<String>>()
+        val connsWithChains = ConnectionsClient.parseSnapshot(snap1, chainsOut)
+        check(connsWithChains.size == 2, "连接：chainsOut 版也解析出 2 条")
+        check(chainsOut["c1"] == listOf("美国 01"), "连接：chainsOut 拿到 c1 全链")
+        check(chainsOut["c2"] == listOf("DIRECT"), "连接：chainsOut 拿到 c2 全链")
+        check(ConnectionsClient.parseSnapshot(snap1).size == 2, "连接：不传 chainsOut 老行为不变")
+
         // 跟踪器：两次快照算速度
         val tr = ConnectionsClient.Tracker()
         val t0 = 1797847200000L

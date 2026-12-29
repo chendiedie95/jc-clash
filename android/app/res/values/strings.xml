@@ -89,6 +89,13 @@
     <string name="section_kill_switch">断网保护</string>
     <string name="section_new_v234_plus">新功能（v2.3.4 · 追加）</string>
     <string name="section_new_v234">新功能（v2.3.4）</string>
+    <!-- 更多页“新功能”两个大杂烩分组里的再分组小标题：30 个按钮按用途
+         分 5 组排，每组一个小标题，点开不再是一长串分不清的按钮。 -->
+    <string name="more_group_reports">报告与统计</string>
+    <string name="more_group_diag">诊断与网络</string>
+    <string name="more_group_nodes">节点与订阅</string>
+    <string name="more_group_auto">自动化</string>
+    <string name="more_group_tools">外观与工具</string>
     <string name="section_log_panel">日志面板</string>
     <string name="action_more">更多 ›</string>
     <string name="title_more">更多功能</string>

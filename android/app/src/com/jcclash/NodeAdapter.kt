@@ -1,7 +1,6 @@
 package com.jcclash
 
 import android.content.Context
-import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -79,12 +78,62 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
             if (d < 0) return false
             return jitterMs != null && (jitterMs!! > DelayTester.JITTER_WARN_MS || fails > 0)
         }
+
+        /**
+         * 国旗缓存：RegionUtil.detect 是 32 个地区 × 关键词线性扫，
+         * 行绑定时每行都算一次太浪费；节点名建好后不变，算一次存起来。
+         */
+        @JvmField
+        var flagCache: String? = null
+
+        /** 国旗 emoji（第一次算完缓存，之后直接返回）。 */
+        fun flag(): String {
+            val c = flagCache
+            if (c != null) return c
+            val f = RegionUtil.flagFor(name)
+            flagCache = f
+            return f
+        }
     }
 
     private val items = ArrayList<NodeItem>()
     private var selectedPos = -1
     /** 收藏的节点名（MainActivity 从 prefs 传入，显示时名前挂 ★）。 */
     private var favorites: Set<String> = emptySet()
+
+    // ---- 行绑定缓存：皮肤/玻璃/色值/卡片背景只算一次 ----
+    // 皮肤与玻璃档位变了 MainActivity 会 recreate，适配器生命周期内主题
+    // 不变；所以第一次绑定时读一次 prefs、建好两张卡片背景与色值，之后复用。
+    // 原来每行每次绑定都读 SharedPreferences + 重新 new GradientDrawable，
+    // 测速时每出一个结果全列表重绑一次，滑动也跟着卡。
+    private var themeLoaded = false
+    private var cachedSelectedBg: android.graphics.drawable.Drawable? = null
+    private var cachedNormalBg: android.graphics.drawable.Drawable? = null
+    private var colorMuted = 0
+    private var colorRed = 0
+    private var colorAmber = 0
+    private var colorGreen = 0
+    private var cachedAccent = 0
+
+    /** 第一次绑定时读主题、建缓存；之后直接返回（只一个布尔判断）。 */
+    private fun ensureTheme() {
+        if (themeLoaded) return
+        val prefs = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
+        val skin = SkinApplier.currentSkin(prefs)
+        val dark = SkinApplier.skinIsDark(skin)
+        val glassMode = GlassKit.modeFrom(prefs.getString(GlassKit.PREF_GLASS, "light"))
+        cachedSelectedBg = SkinApplier.selectedNodeCard(skin, dark, glassMode)
+        cachedNormalBg = SkinApplier.nodeCard(
+            skin, dark, glassMode != GlassKit.Mode.OFF, glassMode
+        )
+        val res = ctx.resources
+        colorMuted = res.getColor(R.color.text_muted)
+        colorRed = res.getColor(R.color.red_warn)
+        colorAmber = res.getColor(R.color.amber_mid)
+        colorGreen = res.getColor(R.color.green_on)
+        cachedAccent = SkinApplier.currentAccent
+        themeLoaded = true
+    }
 
     fun setFavorites(f: Set<String>) {
         favorites = f
@@ -99,6 +148,20 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
 
     fun setGreyedNames(names: Set<String>) {
         greyedNames = names
+        notifyDataSetChanged()
+    }
+
+    /**
+     * 批量更新：收藏 + 列表 + 选中 + 置灰一次设完，只 notify 一次。
+     * 原来 refreshNodeList 里 setFavorites / setItems / setGreyedNames
+     * 各 notify 一次，测速时每出一个节点结果就全列表重绑 3 遍。
+     */
+    fun setAll(f: Set<String>, newItems: List<NodeItem>, selected: Int, greyed: Set<String>) {
+        favorites = f
+        items.clear()
+        items.addAll(newItems)
+        selectedPos = selected
+        greyedNames = greyed
         notifyDataSetChanged()
     }
 
@@ -141,6 +204,7 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         if (v == null) {
             v = LayoutInflater.from(ctx).inflate(R.layout.item_node, parent, false)
         }
+        ensureTheme()
         val item = items[position]
         val selected = position == selectedPos
         // 2b 步骤③：自研核模式下不适用节点整行置灰（alpha 0.45；选中行不置灰）。
@@ -152,7 +216,8 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         val tvDelay = v.findViewById<TextView>(R.id.tv_node_delay)
         val tvCheck = v.findViewById<TextView>(R.id.tv_node_check)
         // 节点名前挂国旗（按名字识别地区，认不出来不挂）；收藏的再挂一颗 ★
-        val flag = if (item.isAuto) "" else RegionUtil.flagFor(item.name)
+        // 国旗走 NodeItem.flag() 的缓存，不再每行重算地区匹配。
+        val flag = if (item.isAuto) "" else item.flag()
         val star = if (!item.isAuto && favorites.contains(item.name)) "★ " else ""
         tvName.text = if (item.isAuto) item.name + "（按延迟最快）"
         else if (flag.isEmpty()) star + item.name else star + flag + " " + item.name
@@ -170,27 +235,18 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         } else {
             tvStability.visibility = View.GONE
         }
-        // 协议徽章：VLESS 蓝底、Hy2 绿底，其他协议浅灰底
+        // 协议徽章：背景按协议区分（VLESS / Hy2 / 其他）；字色统一走皮肤主色
+        // （下面会再设一次 currentAccent，这里的三处 setTextColor 是死代码，
+        // 已删掉——原来每行还为此各调一次 getColor）。
         if (item.isAuto) {
             tvBadge.visibility = View.GONE
         } else {
             val label = ProtocolFilter.labelFor(item.proto)
             tvBadge.text = label
             when (label) {
-                "VLESS" -> {
-                    tvBadge.setBackgroundResource(R.drawable.badge_vless)
-                    tvBadge.setTextColor(ctx.resources.getColor(R.color.brand_blue_text))
-                }
-                "Hy2" -> {
-                    tvBadge.setBackgroundResource(R.drawable.badge_hy)
-                    tvBadge.setTextColor(ctx.resources.getColor(R.color.brand_green))
-                }
-                else -> {
-                    tvBadge.setBackgroundResource(R.drawable.badge_other)
-                    tvBadge.setTextColor(
-                        ctx.resources.getColor(R.color.text_secondary)
-                    )
-                }
+                "VLESS" -> tvBadge.setBackgroundResource(R.drawable.badge_vless)
+                "Hy2" -> tvBadge.setBackgroundResource(R.drawable.badge_hy)
+                else -> tvBadge.setBackgroundResource(R.drawable.badge_other)
             }
             tvBadge.visibility = View.VISIBLE
         }
@@ -199,44 +255,41 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
             tvDelay.text = ""
         } else if (d == null) {
             tvDelay.text = "—"
-            tvDelay.setTextColor(ctx.resources.getColor(R.color.text_muted))
+            tvDelay.setTextColor(colorMuted)
         } else if (d < 0) {
             // 失败不只写“不通”，写清是哪一步失败（控制器连不上 / 节点超时 / 地址不通）
             tvDelay.text = "不通" + if (item.delayFail.isNullOrEmpty()) "" else " · " + item.delayFail
-            tvDelay.setTextColor(ctx.resources.getColor(R.color.red_warn))
+            tvDelay.setTextColor(colorRed)
         } else if (item.shaky()) {
             // 抖动大 / 偶尔丢包：琥珀色标出来，顺带标测速方法
             val methodSuffix =
                 if (item.delayMethod.isNullOrEmpty()) "" else " · " + item.delayMethod
             tvDelay.text = d.toString() + "ms" + methodSuffix +
                 if (item.fails > 0) " · 丢包" else " · 抖动"
-            tvDelay.setTextColor(ctx.resources.getColor(R.color.amber_mid))
+            tvDelay.setTextColor(colorAmber)
         } else {
             // 成功：延迟数字顺带标用的哪种方法，如 123ms · TCP
             tvDelay.text = d.toString() + "ms" +
                 if (item.delayMethod.isNullOrEmpty()) "" else " · " + item.delayMethod
             tvDelay.setTextColor(
-                if (d < 300) ctx.resources.getColor(R.color.green_on)
-                else if (d < 800) ctx.resources.getColor(R.color.amber_mid)
-                else ctx.resources.getColor(R.color.red_warn)
+                if (d < 300) colorGreen
+                else if (d < 800) colorAmber
+                else colorRed
             )
         }
         // 选中行：卡片描蓝边 + 右边打勾；未选中：玻璃卡片
         // v2.3.4 换肤：非默认蓝皮肤时描边与徽章字色走皮肤主色
         // 2.7 液态玻璃：所有皮肤都按当前玻璃档位走（关 → 素卡，
         // 轻量/完整 → 半透明 + 细边 + 顶部高光），不再分蓝皮肤走 XML
+        // 卡片背景走 ensureTheme() 建好的缓存模板，每行用 constantState
+        // new 出一个新实例（只共享配置，bounds/回调各自独立）——不能
+        // 把同一个 Drawable 实例直接当多行背景用，否则各行的 bounds
+        // 会互相覆盖、背景错位。
         tvCheck.visibility = if (selected) View.VISIBLE else View.GONE
-        val prefs = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
-        val skin = SkinApplier.currentSkin(prefs)
-        val dark = SkinApplier.skinIsDark(skin)
-        val glassMode = GlassKit.modeFrom(prefs.getString(GlassKit.PREF_GLASS, "light"))
-        v.background = if (selected) {
-            SkinApplier.selectedNodeCard(skin, dark, glassMode)
-        } else {
-            SkinApplier.nodeCard(skin, dark, glassMode != GlassKit.Mode.OFF, glassMode)
-        }
-        tvBadge.setTextColor(SkinApplier.currentAccent)
-        tvCheck.setTextColor(SkinApplier.currentAccent)
+        val bgTemplate = if (selected) cachedSelectedBg else cachedNormalBg
+        v.background = bgTemplate?.constantState?.newDrawable() ?: bgTemplate
+        tvBadge.setTextColor(cachedAccent)
+        tvCheck.setTextColor(cachedAccent)
         return v
     }
 }

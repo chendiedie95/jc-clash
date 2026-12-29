@@ -909,10 +909,22 @@ class MainActivity : Activity() {
         for (i in nodeItems.indices) {
             if (nodeItems[i].name == selectedNode) selPos = i
         }
-        adapter.setFavorites(fav)
-        adapter.setItems(nodeItems, selPos)
-        // 2b 步骤③：自研核模式下置灰不适用节点（不适用 = 不符合自研核准入，见 CoreChoice）。
-        adapter.setGreyedNames(ineligibleNodeNames())
+        adapter.setAll(fav, nodeItems, selPos, ineligibleNodeNames())
+    }
+
+    /**
+     * 只刷新一行（测速逐个出结果时用）：找到该节点当前在列表里的位置，
+     * 如果那行正在屏幕上，直接重绑那一行，不动其他行、不重排。
+     * 原来每出一个结果都调 refreshNodeList() 全量重建 + 排序 + 3 次
+     * notify，10 个节点就是 10 次全列表重绑，行还会在测速中途上下跳。
+     * 测速结束后的 refreshNodeList() 仍会做最终排序与隐藏不通节点。
+     */
+    private fun refreshNodeRow(item: NodeAdapter.NodeItem) {
+        val pos = nodeItems.indexOf(item)
+        if (pos < 0) return
+        val first = lvNodes.firstVisiblePosition
+        val row = lvNodes.getChildAt(pos - first) ?: return
+        adapter.getView(pos, row, lvNodes)
     }
 
     /**
@@ -1688,7 +1700,9 @@ class MainActivity : Activity() {
                         val measured = measureNode(item, mode, testUrl)
                         runOnUiThread {
                             item.setDelayResult(measured.first, measured.second, measured.third)
-                            refreshNodeList()
+                            // 只刷这一行：原来调 refreshNodeList() 全量重建 +
+                            // 排序 + 3 次 notify，每出一个结果就全列表重绑一次。
+                            refreshNodeRow(item)
                         }
                     } catch (ignored: Exception) {
                     } finally {
@@ -2129,14 +2143,28 @@ class MainActivity : Activity() {
      * 排队时记下用户点关的代数——用户在 800ms 内点了关，重起就不执行
      *（旧 bug：延迟重起会把刚关掉的代理又拉起来）。
      */
+    /**
+     * 延迟重起的防抖动：restartProxy 可能被连续调多次（换节点、改规则、
+     * 订阅更新等都调它），原来每次调用都往 handler 里排一个 800ms 后
+     * 的重起，短时间内调 5 次就排 5 次重起，TUN 反复建/拆、核心反复
+     * 起/停，网络栈被折腾到不稳，是手机重启的另一个候选。
+     * 现在只留一个待执行的重起：新调用先取消旧的再排，800ms 内不管
+     * 调多少次，最终只重起一次。
+     */
+    private val restartProxyRunnable = Runnable {
+        if (MiniVpnService.lifecycle.isUserStopGenerationCurrent(restartProxyGen)) {
+            startVpnService()
+        }
+    }
+
+    /** 上面那个 Runnable 用的代数（每次排重起时刷新）。 */
+    private var restartProxyGen: Int = 0
+
     private fun restartProxy() {
-        val gen = MiniVpnService.lifecycle.currentUserStopGeneration()
+        restartProxyGen = MiniVpnService.lifecycle.currentUserStopGeneration()
         stopService(Intent(this, MiniVpnService::class.java))
-        handler.postDelayed({
-            if (MiniVpnService.lifecycle.isUserStopGenerationCurrent(gen)) {
-                startVpnService()
-            }
-        }, 800)
+        handler.removeCallbacks(restartProxyRunnable)
+        handler.postDelayed(restartProxyRunnable, 800)
     }
 
     /**

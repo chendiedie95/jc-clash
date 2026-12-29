@@ -4,8 +4,8 @@ import com.jcclash.Json
 
 /**
  * 自研核适配器（2b 第 4 步）：gomobile AAR（`mobile.Core`）的 Kotlin 包装，
- * 实现 `Core` 接口的独立引擎形态（SOCKS5 入口 + 单个 VLESS+Reality
- * 节点出站 + 流量累计）。
+ * 实现 `Core` 接口的独立引擎形态（SOCKS5 入口 + 单个适用节点出站 +
+ * 流量累计）。
  *
  * 接线方式（DESIGN.md §5.3 方案 A 的 gomobile 变体）：
  * - Go 侧 `jc-core/mobile` 只暴露不带 `context.Context` 的薄 API，
@@ -301,7 +301,21 @@ class JcCore(
                 sb.append("\"flow\":").append(jsonStr(n.flow)).append(",")
                 sb.append("\"network\":").append(jsonStr(n.network)).append(",")
                 sb.append("\"realityPublicKey\":").append(jsonStr(n.realityPublicKey)).append(",")
-                sb.append("\"realityShortId\":").append(jsonStr(n.realityShortId))
+                sb.append("\"realityShortId\":").append(jsonStr(n.realityShortId)).append(",")
+                sb.append("\"username\":").append(jsonStr(n.username)).append(",")
+                sb.append("\"clientRandomAuthKey\":").append(jsonStr(n.clientRandomAuthKey)).append(",")
+                sb.append("\"cipher\":").append(jsonStr(n.cipher)).append(",")
+                sb.append("\"alterId\":").append(n.alterId).append(",")
+                sb.append("\"congestionControl\":").append(jsonStr(n.congestionControl)).append(",")
+                sb.append("\"udpRelayMode\":").append(jsonStr(n.udpRelayMode)).append(",")
+                sb.append("\"zeroRtt\":").append(n.zeroRTT).append(",")
+                sb.append("\"skipCertVerify\":").append(n.skipCertVerify).append(",")
+                sb.append("\"obfsType\":").append(jsonStr(n.obfsType)).append(",")
+                sb.append("\"obfsPassword\":").append(jsonStr(n.obfsPassword)).append(",")
+                sb.append("\"hopPorts\":").append(jsonStr(n.hopPorts)).append(",")
+                sb.append("\"hopIntervalSeconds\":").append(n.hopIntervalSeconds).append(",")
+                sb.append("\"upBandwidthBps\":").append(n.upBandwidthBps).append(",")
+                sb.append("\"downBandwidthBps\":").append(n.downBandwidthBps)
                 sb.append("}")
             }
             sb.append("],")

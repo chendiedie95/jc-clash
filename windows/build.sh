@@ -54,21 +54,21 @@ GOOS=linux go build -trimpath -ldflags "-s -w" -o /tmp/jcclash-linux .
 ls -la /tmp/jcclash-linux
 
 echo "== Windows 版（-s -w + windowsgui，单文件，wintun.dll 已内嵌） =="
-GOOS=windows go build -trimpath -ldflags "-s -w -H=windowsgui" -o ../JCClash.exe .
-ls -la ../JCClash.exe
+GOOS=windows go build -trimpath -ldflags "-s -w -H=windowsgui" -o ../JCGO.exe .
+ls -la ../JCGO.exe
 
 if command -v upx >/dev/null; then
   echo "== UPX 压缩 Windows exe =="
-  cp ../JCClash.exe ../JCClash-noupx.exe
-  upx --best --lzma ../JCClash.exe
-  upx -t ../JCClash.exe
-  ls -la ../JCClash.exe
+  cp ../JCGO.exe ../JCGO-noupx.exe
+  upx --best --lzma ../JCGO.exe
+  upx -t ../JCGO.exe
+  ls -la ../JCGO.exe
 fi
 # v2.3.7：体积上限——UPX 后的 exe 必须 < 25 MiB（26,214,400 字节），
 # 才能重新放回 Cloudflare Pages（单文件 25 MiB 上限），不再依赖 R2 托管。
 # 超了就构建失败，不静默放过。UPX 没装时不卡（没压过的本来就超），
 # 只报大小、让调用方知道。
-SZ=$(stat -c%s ../JCClash.exe)
+SZ=$(stat -c%s ../JCGO.exe)
 echo "UPX 后大小：$SZ 字节（上限 26214400）"
 if command -v upx >/dev/null && [ "$SZ" -ge 26214400 ]; then
   echo "构建失败：UPX 后 exe $SZ 字节，超过 25 MiB 上限 26214400（超了 $((SZ-26214400)) 字节）" >&2

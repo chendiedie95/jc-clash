@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -58,7 +59,13 @@ class MainActivity : Activity() {
         private const val REQ_VPN = 1001
         private const val REQ_SCAN = 1002
         private const val REQ_FRIEND_NOTIF = 1003
+        private const val REQ_BROWSER_IMPORT = 1004
+        private const val REQ_RULES_IMPORT = 1005
         const val PREFS = "jc_clash"
+        /** Skylark 底部导航三屏（设置不切屏，直接进“更多”）。 */
+        private const val TAB_HOME = 0
+        private const val TAB_NODES = 1
+        private const val TAB_RULES = 2
     }
 
     private lateinit var spInterval: Spinner
@@ -66,11 +73,53 @@ class MainActivity : Activity() {
     private lateinit var cbHideDead: CheckBox
     private lateinit var lvNodes: ListView
     private lateinit var tvStatus: TextView
-    private lateinit var tvTrafficToday: TextView
-    private lateinit var tvTrafficSpeed: TextView
     private lateinit var llSwitch: android.widget.LinearLayout
-    private lateinit var tvSwitchLabel: TextView
     private lateinit var ivPower: ImageView
+    /** Skylark 主页：连接计时、服务器卡片、模式三段、上传/下载卡片。 */
+    private lateinit var tvConnectTime: TextView
+    private lateinit var llServerCard: View
+    private lateinit var tvServerName: TextView
+    private lateinit var tvServerProto: TextView
+    private lateinit var tvServerFlag: TextView
+    private lateinit var tvServerDelay: TextView
+    private lateinit var tvModeDesc: TextView
+    private lateinit var btnModeSmart: TextView
+    private lateinit var btnModeGlobal: TextView
+    private lateinit var btnModeDirect: TextView
+    private lateinit var tvUploadSpeed: TextView
+    private lateinit var tvDownloadSpeed: TextView
+    private lateinit var tvUploadToday: TextView
+    private lateinit var tvDownloadToday: TextView
+    /** Skylark 三屏：首页 / 节点 / 规则 + 底部导航。 */
+    private lateinit var llHomeView: View
+    private lateinit var llNodesView: View
+    private lateinit var llRulesView: View
+    private lateinit var tvRulesMode: TextView
+    private lateinit var tvRulesDesc: TextView
+    private lateinit var tvRulesAdblock: TextView
+    /** v2.5.0 规则页：自建规则列表 + 添加表单 + 规则集订阅。 */
+    private lateinit var llUserRules: android.widget.LinearLayout
+    private lateinit var tvUserRulesCount: TextView
+    private lateinit var spRuleType: Spinner
+    private lateinit var etRuleValue: EditText
+    private lateinit var spRuleTarget: Spinner
+    private lateinit var llRuleSets: android.widget.LinearLayout
+    private lateinit var tvRuleSetsCount: TextView
+    private lateinit var etRuleSetUrl: EditText
+    private lateinit var spRuleSetTarget: Spinner
+    private lateinit var ivNavHome: ImageView
+    private lateinit var ivNavNodes: ImageView
+    private lateinit var ivNavRules: ImageView
+    private lateinit var ivNavSettings: ImageView
+    private lateinit var tvNavHome: TextView
+    private lateinit var tvNavNodes: TextView
+    private lateinit var tvNavRules: TextView
+    private lateinit var tvNavSettings: TextView
+    private var currentTab = TAB_HOME
+    /** 本次连接开始的时间（毫秒）；0 = 未连接。存 prefs，杀进程重进也接着计时。 */
+    private var connectedSinceMs = 0L
+    /** 服务器卡片上次显示的“名字|协议”，没变就不重写（1 秒轮询里省掉重复 setText）。 */
+    private var lastServerCardText = ""
     /** 开关光晕：三圈，由深到浅往外扩（1 号光晕扩散动画）。 */
     private lateinit var vHalo1: View
     private lateinit var vHalo2: View
@@ -176,16 +225,13 @@ class MainActivity : Activity() {
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         appliedThemeMode = ThemeMode.currentMode(this)
-        // v2.3.4：应用主题皮肤 + 液态玻璃（按效果图；默认清新蓝+轻量玻璃）
-        val rootMain = findViewById<android.view.ViewGroup>(R.id.root_main)
-        SkinApplier.applyMain(
-            this, prefs, rootMain,
-            findViewById(R.id.tv_title_go),
-            findViewById(R.id.tv_subtitle),
-            appliedThemeMode == ThemeMode.MODE_DARK
-        )
+        // v2.6 Skylark 深色主页：底色与卡片颜色都在 activity_main.xml 里写死，
+        // 不再走换肤/液态玻璃（换肤只影响“更多”页）。
+        // （最上方标题行已去掉：开关直接顶在最上方，标题不再占地方；
+        // 订阅从“更多 → 我的订阅”进，右上角“＋”入口随标题行一起去掉。）
         appliedSkinId = prefs.getString("skin", "blue") ?: "blue"
         appliedGlass = prefs.getString(GlassKit.PREF_GLASS, "light") ?: "light"
+        connectedSinceMs = prefs.getLong("connected_since_ms", 0L)
         // 防后门：联网记录写到本机 files 目录（订阅/出口/诊断共用）
         SubFetcher.setLogDir(filesDir)
         ExitInfo.setLogDir(filesDir)
@@ -199,14 +245,71 @@ class MainActivity : Activity() {
         cbHideDead = findViewById(R.id.cb_hide_dead)
         lvNodes = findViewById(R.id.lv_nodes)
         tvStatus = findViewById(R.id.tv_status)
-        tvTrafficToday = findViewById(R.id.tv_traffic_today)
-        tvTrafficSpeed = findViewById(R.id.tv_traffic_speed)
-        // 流量卡片点开：每个节点今天各用了多少（上行/下行分开，按用量排）
-        findViewById<View>(R.id.ll_traffic_card).setOnClickListener {
-            showNodeTrafficDialog()
+        tvConnectTime = findViewById(R.id.tv_connect_time)
+        llServerCard = findViewById(R.id.ll_server_card)
+        tvServerName = findViewById(R.id.tv_server_name)
+        tvServerProto = findViewById(R.id.tv_server_proto)
+        tvServerFlag = findViewById(R.id.tv_server_flag)
+        tvServerDelay = findViewById(R.id.tv_server_delay)
+        tvModeDesc = findViewById(R.id.tv_mode_desc)
+        btnModeSmart = findViewById(R.id.btn_mode_smart)
+        btnModeGlobal = findViewById(R.id.btn_mode_global)
+        btnModeDirect = findViewById(R.id.btn_mode_direct)
+        tvUploadSpeed = findViewById(R.id.tv_upload_speed)
+        tvDownloadSpeed = findViewById(R.id.tv_download_speed)
+        tvUploadToday = findViewById(R.id.tv_upload_today)
+        tvDownloadToday = findViewById(R.id.tv_download_today)
+        llHomeView = findViewById(R.id.ll_home_view)
+        llNodesView = findViewById(R.id.ll_nodes_view)
+        llRulesView = findViewById(R.id.ll_rules_view)
+        tvRulesMode = findViewById(R.id.tv_rules_mode)
+        tvRulesDesc = findViewById(R.id.tv_rules_desc)
+        tvRulesAdblock = findViewById(R.id.tv_rules_adblock)
+        // v2.5.0 规则页：自建规则 + 规则集订阅
+        llUserRules = findViewById(R.id.ll_user_rules)
+        tvUserRulesCount = findViewById(R.id.tv_user_rules_count)
+        spRuleType = findViewById(R.id.sp_rule_type)
+        etRuleValue = findViewById(R.id.et_rule_value)
+        spRuleTarget = findViewById(R.id.sp_rule_target)
+        llRuleSets = findViewById(R.id.ll_rule_sets)
+        tvRuleSetsCount = findViewById(R.id.tv_rule_sets_count)
+        etRuleSetUrl = findViewById(R.id.et_ruleset_url)
+        spRuleSetTarget = findViewById(R.id.sp_ruleset_target)
+        findViewById<View>(R.id.btn_rule_add).setOnClickListener { addUserRuleFromForm() }
+        findViewById<View>(R.id.btn_rules_import).setOnClickListener { showImportRulesDialog() }
+        findViewById<View>(R.id.btn_rules_export).setOnClickListener { showExportRulesDialog() }
+        findViewById<View>(R.id.btn_ruleset_add).setOnClickListener { addRuleSetFromForm() }
+        findViewById<View>(R.id.btn_ruleset_presets).setOnClickListener { showRuleSetPresetDialog() }
+        ivNavHome = findViewById(R.id.iv_nav_home)
+        ivNavNodes = findViewById(R.id.iv_nav_nodes)
+        ivNavRules = findViewById(R.id.iv_nav_rules)
+        ivNavSettings = findViewById(R.id.iv_nav_settings)
+        tvNavHome = findViewById(R.id.tv_nav_home)
+        tvNavNodes = findViewById(R.id.tv_nav_nodes)
+        tvNavRules = findViewById(R.id.tv_nav_rules)
+        tvNavSettings = findViewById(R.id.tv_nav_settings)
+        // 上传/下载卡片点开：每个节点今天各用了多少（上行/下行分开，按用量排）
+        val trafficClick = View.OnClickListener { showNodeTrafficDialog() }
+        findViewById<View>(R.id.ll_up_card).setOnClickListener(trafficClick)
+        findViewById<View>(R.id.ll_down_card).setOnClickListener(trafficClick)
+        // 服务器卡片点开：切到节点页选节点
+        llServerCard.setOnClickListener { showTab(TAB_NODES) }
+        // 模式三段切换：点一下就生效（在跑就重起代理应用）
+        btnModeSmart.setOnClickListener { setHomeMode(ConfigGen.MODE_RULE) }
+        btnModeGlobal.setOnClickListener { setHomeMode(ConfigGen.MODE_GLOBAL) }
+        btnModeDirect.setOnClickListener { setHomeMode(ConfigGen.MODE_DIRECT) }
+        // 底部导航：首页/节点/规则切屏；设置直接进“更多”（设置都在那页）
+        findViewById<View>(R.id.nav_home).setOnClickListener { showTab(TAB_HOME) }
+        findViewById<View>(R.id.nav_nodes).setOnClickListener { showTab(TAB_NODES) }
+        findViewById<View>(R.id.nav_rules).setOnClickListener { showTab(TAB_RULES) }
+        findViewById<View>(R.id.nav_settings).setOnClickListener {
+            startActivity(Intent(this@MainActivity, MoreActivity::class.java))
+        }
+        // 规则页“管理规则”进“更多”里的分流规则区
+        findViewById<View>(R.id.btn_rules_manage).setOnClickListener {
+            startActivity(Intent(this@MainActivity, MoreActivity::class.java))
         }
         llSwitch = findViewById(R.id.ll_switch)
-        tvSwitchLabel = findViewById(R.id.tv_switch_label)
         ivPower = findViewById(R.id.iv_power)
         vHalo1 = findViewById(R.id.v_halo1)
         vHalo2 = findViewById(R.id.v_halo2)
@@ -241,16 +344,14 @@ class MainActivity : Activity() {
             hideUpdateBanner()
         }
 
-        // 更多功能在第二屏（流量、出口、诊断、订阅、按应用、断网保护），
-        // 主界面只留订阅·选节点·开关三件事。
-        findViewById<View>(R.id.btn_more).setOnClickListener {
-            startActivity(Intent(this@MainActivity, MoreActivity::class.java))
-        }
+        // Skylark 主页初始态：首页屏 + 当前模式的三段选中态 + 服务器卡片。
+        // “更多”里的功能（流量、出口、诊断、订阅、按应用、断网保护）
+        // 改走底部导航的“设置”进，标题栏不再放“更多”按钮。
+        showTab(TAB_HOME)
+        updateModeSegment()
+        updateServerCard()
 
-        // 右上角圆形“＋”：弹出订阅下拉菜单（再点一次、点遮罩、点 × 都收回）
-        findViewById<View>(R.id.btn_add_sub).setOnClickListener {
-            if (subMenuVisible) hideSubMenu() else showSubMenu()
-        }
+        // 右上角圆形“＋”入口已随标题行去掉：订阅菜单从“更多 → 我的订阅”进。
         // 点菜单外面（遮罩区）收回：ScrollView 盖满全屏，卡片以外的
         // 触摸都落到它身上；卡片里的行、按钮各自消费点击，不会误收。
         svSubMenu.setOnClickListener { hideSubMenu() }
@@ -288,14 +389,14 @@ class MainActivity : Activity() {
             RoutingRules.PREF_AD_BLOCK, RoutingRules.DEFAULT_AD_BLOCK
         )
 
-        // ---- 自动更新设置 ----
+        // ---- 自动更新设置（v2.5.0：下拉走深色条目，跟订阅菜单同色） ----
         val spAdapter = ArrayAdapter(
             this,
-            android.R.layout.simple_spinner_item, SubUpdateScheduler.INTERVAL_LABELS
+            R.layout.spinner_item_dark, SubUpdateScheduler.INTERVAL_LABELS
         )
-        spAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        spAdapter.setDropDownViewResource(R.layout.spinner_item_dark)
         spInterval.adapter = spAdapter
-        val intervalHours = prefs.getInt("auto_interval_hours", 0)
+        val intervalHours = prefs.getInt("auto_interval_hours", 24)
         var intervalPos = 0
         for (i in SubUpdateScheduler.INTERVALS_HOURS.indices) {
             if (SubUpdateScheduler.INTERVALS_HOURS[i] == intervalHours) intervalPos = i
@@ -370,19 +471,32 @@ class MainActivity : Activity() {
                 }
             }
 
-        // 长按节点收藏 / 取消收藏（收藏的置顶显示；“自动选择”不能收藏）
+        // 长按节点弹操作菜单：测速 / 收藏 / 复制链接 / 删除
+        // （原来长按只切收藏；删除暂未实现——节点来自订阅，更新后会回来）
         lvNodes.onItemLongClickListener =
             AdapterView.OnItemLongClickListener { _, _, pos, _ ->
                 val item = adapter.getItemAt(pos)
                 if (item.isAuto) return@OnItemLongClickListener true
-                val fav = prefs.getStringSet("fav_nodes", null) ?: emptySet()
-                val updated = FavoriteNodes.toggle(fav, item.name)
-                prefs.edit().putStringSet("fav_nodes", updated).apply()
-                toast(
-                    if (updated.contains(item.name)) "已收藏：" + item.name
-                    else "已取消收藏：" + item.name
+                val isFav = (prefs.getStringSet("fav_nodes", null) ?: emptySet())
+                    .contains(item.name)
+                val options = arrayOf(
+                    "测速",
+                    if (isFav) "取消收藏" else "收藏",
+                    "复制链接",
+                    "删除"
                 )
-                refreshNodeList()
+                SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+                    .setTitle(item.name)
+                    .setItems(options) { _, which ->
+                        when (which) {
+                            0 -> testSingleNode(item)
+                            1 -> toggleFavoriteNode(item)
+                            2 -> copyNodeLink(item)
+                            3 -> toast("删除节点暂未实现：节点来自订阅，更新后会回来")
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    )
                 true
             }
 
@@ -478,6 +592,8 @@ class MainActivity : Activity() {
         adBlock = prefs.getBoolean(
             RoutingRules.PREF_AD_BLOCK, RoutingRules.DEFAULT_AD_BLOCK
         )
+        // 三段切换跟着同步（“更多”里改了模式，回来首页也要对上）
+        updateModeSegment()
         refreshStateUi()
         handler.post(poller)
         // 剪贴板识别订阅：打开 App 时检查，有订阅链接就问一次要不要导入
@@ -517,6 +633,36 @@ class MainActivity : Activity() {
                     }
                     ScanImport.Kind.NODES -> importScannedNodes(outcome.proxies!!, outcome.skipped)
                     ScanImport.Kind.INVALID -> toast(outcome.reason ?: "这不是节点码/订阅链接")
+                }
+            }
+            return
+        }
+        if (requestCode == REQ_RULES_IMPORT) {
+            // 规则文件导入：读文本、逐行校验导入（坏行跳过并提示数量）。
+            if (resultCode == RESULT_OK && data?.data != null) {
+                try {
+                    val text = contentResolver.openInputStream(data.data!!)?.use {
+                        it.readBytes().toString(Charsets.UTF_8)
+                    } ?: ""
+                    if (text.isBlank()) toast("这个文件是空的")
+                    else importRulesText(text)
+                } catch (e: Exception) {
+                    toast("读文件失败：" + e.message)
+                }
+            }
+            return
+        }
+        if (requestCode == REQ_BROWSER_IMPORT) {
+            // 浏览器导入回来：正文 + 验证 Cookie（都在内存里，不落盘）。
+            if (resultCode == RESULT_OK && data != null) {
+                val url = data.getStringExtra(BrowserSubImportActivity.EXTRA_URL) ?: ""
+                val body = data.getStringExtra(BrowserSubImportActivity.EXTRA_BODY) ?: ""
+                val cookie = data.getStringExtra(BrowserSubImportActivity.EXTRA_COOKIE)
+                val name = data.getStringExtra(BrowserSubImportActivity.EXTRA_NAME)
+                if (url.isEmpty() || body.isEmpty()) {
+                    toast("浏览器导入没有拿到订阅内容")
+                } else {
+                    addSubscriptionFromBrowser(name, url, body, cookie)
                 }
             }
             return
@@ -592,8 +738,11 @@ class MainActivity : Activity() {
     private fun importSubscription(url: String, isFirstImport: Boolean) {
         toast("正在下载订阅…")
         Thread {
+            // 浏览器导入过的订阅：自动刷新时带上存的验证 Cookie。
+            val hadCookie = CfCookieStore(this)
+                .has(BrowserSubImport.hostOf(url) ?: "")
             try {
-                val dl = SubFetcher.downloadDetailed(url)
+                val dl = downloadWithCookie(url)
                 val yaml = dl.body
                 val result = SubParser.parse(yaml)
                 if (result.proxies.isEmpty()) {
@@ -629,6 +778,11 @@ class MainActivity : Activity() {
                     toast(msg)
                 }
             } catch (e: Exception) {
+                // 403 + 曾用浏览器 Cookie = 验证过期：弹重新验证的入口。
+                if (handleExpiredCookie(
+                        SubStore.nameForUrl(url, 1), url, e, hadCookie
+                    )
+                ) return@Thread
                 runOnUiThread {
                     toast("导入失败：" + e.message)
                 }
@@ -768,10 +922,22 @@ class MainActivity : Activity() {
         for (i in nodeItems.indices) {
             if (nodeItems[i].name == selectedNode) selPos = i
         }
-        adapter.setFavorites(fav)
-        adapter.setItems(nodeItems, selPos)
-        // 2b 步骤③：自研核模式下置灰不适用节点（不适用 = 不是 VLESS+Reality）。
-        adapter.setGreyedNames(ineligibleNodeNames())
+        adapter.setAll(fav, nodeItems, selPos, ineligibleNodeNames())
+    }
+
+    /**
+     * 只刷新一行（测速逐个出结果时用）：找到该节点当前在列表里的位置，
+     * 如果那行正在屏幕上，直接重绑那一行，不动其他行、不重排。
+     * 原来每出一个结果都调 refreshNodeList() 全量重建 + 排序 + 3 次
+     * notify，10 个节点就是 10 次全列表重绑，行还会在测速中途上下跳。
+     * 测速结束后的 refreshNodeList() 仍会做最终排序与隐藏不通节点。
+     */
+    private fun refreshNodeRow(item: NodeAdapter.NodeItem) {
+        val pos = nodeItems.indexOf(item)
+        if (pos < 0) return
+        val first = lvNodes.firstVisiblePosition
+        val row = lvNodes.getChildAt(pos - first) ?: return
+        adapter.getView(pos, row, lvNodes)
     }
 
     /**
@@ -794,11 +960,11 @@ class MainActivity : Activity() {
         if (!::btnSort.isInitialized) return
         btnSort.text = if (sortByDelay) "延迟排序 ✓" else "延迟排序"
         btnSort.setBackgroundResource(
-            if (sortByDelay) R.drawable.btn_primary else R.drawable.btn_secondary
+            if (sortByDelay) R.drawable.btn_primary else R.drawable.btn_secondary_dark
         )
         btnSort.setTextColor(
             if (sortByDelay) resources.getColor(R.color.white)
-            else resources.getColor(R.color.ink)
+            else resources.getColor(R.color.skylark_text)
         )
     }
 
@@ -806,7 +972,7 @@ class MainActivity : Activity() {
 
     private fun maybeUpdateOnStart() {
         if (!prefs.getBoolean("auto_on_start", false)) return
-        val hours = prefs.getInt("auto_interval_hours", 0)
+        val hours = prefs.getInt("auto_interval_hours", 24)
         if (hours <= 0) return
         val url = prefs.getString("sub_url", "")
         if (url.isNullOrEmpty()) return
@@ -1012,7 +1178,7 @@ class MainActivity : Activity() {
             // 行与行之间的细分隔线（第一行上面不画）
             if (i > 0) {
                 val div = View(this)
-                div.setBackgroundColor(resources.getColor(R.color.divider_light))
+                div.setBackgroundColor(resources.getColor(R.color.skylark_divider))
                 val divLp = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 1
                 )
@@ -1031,11 +1197,9 @@ class MainActivity : Activity() {
             dotBg.shape = android.graphics.drawable.GradientDrawable.OVAL
             dotBg.setColor(
                 resources.getColor(
-                    if (isCurrent) R.color.brand_blue else R.color.divider_light
+                    if (isCurrent) R.color.brand_blue else R.color.skylark_text_muted
                 )
             )
-            // 没用的点用浅灰蓝（效果图里的 #C6D2E4 附近）
-            if (!isCurrent) dotBg.setColor(0xFFC6D2E4.toInt())
             dot.background = dotBg
             row.addView(dot)
             // 名字 + 小字
@@ -1049,7 +1213,7 @@ class MainActivity : Activity() {
             tvName.text = SubDisplay.displayName(sub.name, sub.url)
             tvName.textSize = 15f
             tvName.setTypeface(null, android.graphics.Typeface.BOLD)
-            tvName.setTextColor(resources.getColor(R.color.ink))
+            tvName.setTextColor(resources.getColor(R.color.skylark_text))
             texts.addView(tvName)
             val info = SubDisplay.parseUserInfo(SubStore.userinfo(prefs, i))
             val tvSub = TextView(this)
@@ -1058,7 +1222,7 @@ class MainActivity : Activity() {
                 SubStore.lastModified(filesDir, i), now
             )
             tvSub.textSize = 12f
-            tvSub.setTextColor(resources.getColor(R.color.text_muted))
+            tvSub.setTextColor(resources.getColor(R.color.skylark_text_muted))
             tvSub.setSingleLine(true)
             tvSub.ellipsize = android.text.TextUtils.TruncateAt.END
             texts.addView(tvSub)
@@ -1099,7 +1263,7 @@ class MainActivity : Activity() {
             val tvEmpty = TextView(this)
             tvEmpty.text = "还没有订阅，点下面添加一条"
             tvEmpty.textSize = 14f
-            tvEmpty.setTextColor(resources.getColor(R.color.text_secondary))
+            tvEmpty.setTextColor(resources.getColor(R.color.skylark_text_secondary))
             tvEmpty.gravity = android.view.Gravity.CENTER
             tvEmpty.setPadding(padH, (20 * density).toInt(), padH, (20 * density).toInt())
             llSubRows.addView(tvEmpty)
@@ -1126,8 +1290,11 @@ class MainActivity : Activity() {
         val name = SubDisplay.displayName(sub.name, sub.url)
         toast("正在更新" + name + "…")
         Thread {
+            // 浏览器导入过的订阅：自动刷新时带上存的验证 Cookie。
+            val hadCookie = CfCookieStore(this@MainActivity)
+                .has(BrowserSubImport.hostOf(sub.url) ?: "")
             try {
-                val dl = SubFetcher.downloadDetailed(sub.url)
+                val dl = downloadWithCookie(sub.url)
                 val result = SubParser.parse(dl.body)
                 if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
                 SubStore.saveAt(prefs, filesDir, index, dl.body)
@@ -1143,6 +1310,9 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
+                // 403 + 曾用浏览器 Cookie = 验证过期：清掉旧 Cookie，
+                // 弹重新验证的入口，不再报通用的“更新失败”。
+                if (handleExpiredCookie(name, sub.url, e, hadCookie)) return@Thread
                 SubFailureNotifier.reportFailure(this, sub.name, sub.url, e.message)
                 runOnUiThread {
                     toast("更新失败：" + (e.message ?: "未知错误"))
@@ -1162,6 +1332,16 @@ class MainActivity : Activity() {
             .setMessage("删除「" + name + "」？\n" + SubDisplay.maskUrl(sub.url))
             .setPositiveButton("删除") { _, _ ->
                 SubStore.remove(prefs, filesDir, index)
+                // 删完要是没有别的订阅还用这个站，存的验证 Cookie
+                // 也清掉（不留着占加密存储）。
+                val host = BrowserSubImport.hostOf(sub.url)
+                if (host != null &&
+                    SubStore.list(prefs).none {
+                        BrowserSubImport.hostOf(it.url) == host
+                    }
+                ) {
+                    CfCookieStore(this@MainActivity).remove(host)
+                }
                 loadLocalSubscription()
                 buildSubRows()
                 toast("已删除：" + name)
@@ -1174,19 +1354,199 @@ class MainActivity : Activity() {
             )
     }
 
-    /** “＋ 添加订阅”：粘贴链接 或 扫码导入（二选一）。 */
+    /** “＋ 添加订阅”：粘贴链接 / 扫码导入 / 浏览器导入 / 添加 Tailscale 节点（四选一）。 */
     private fun showAddSubDialog() {
         SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
             .setTitle("添加订阅")
-            .setItems(arrayOf("粘贴链接", "扫码导入")) { _, which ->
+            .setItems(arrayOf("粘贴链接", "扫码导入", "浏览器导入", "添加 Tailscale 节点")) { _, which ->
                 if (which == 0) {
                     showAddSubPasteDialog()
-                } else {
+                } else if (which == 1) {
                     scanForAdd = true
                     startActivityForResult(
                         Intent(this, ScanActivity::class.java), REQ_SCAN
                     )
+                } else if (which == 2) {
+                    showBrowserImportDialog(null)
+                } else {
+                    showAddTailscaleDialog()
                 }
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /**
+     * 浏览器导入订阅：先填链接（可预填一条已有的），再进内嵌 WebView
+     * 由用户自己过验证。有些订阅站前面挡着 Cloudflare JS 验证，
+     * 纯 HTTP 拉取换什么 UA 都拿 403，只有真浏览器能过。
+     */
+    private fun showBrowserImportDialog(prefillUrl: String?) {
+        val layout = android.widget.LinearLayout(this)
+        layout.orientation = android.widget.LinearLayout.VERTICAL
+        layout.setPadding(40, 20, 40, 0)
+        val etName = EditText(this)
+        etName.hint = "名字（可空，默认用域名）"
+        val etUrl = EditText(this)
+        etUrl.hint = "粘贴 https:// 订阅链接"
+        if (!prefillUrl.isNullOrEmpty()) etUrl.setText(prefillUrl)
+        layout.addView(etName)
+        layout.addView(etUrl)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("浏览器导入")
+            .setView(layout)
+            .setPositiveButton("打开浏览器") { _, _ ->
+                val url = etUrl.text.toString().trim()
+                val name = etName.text.toString().trim()
+                if (url.isEmpty()) {
+                    toast("先粘贴订阅链接")
+                    return@setPositiveButton
+                }
+                if (!SubFetcher.isHttpsUrl(url)) {
+                    toast("只支持 https:// 开头的订阅链接")
+                    return@setPositiveButton
+                }
+                val i = Intent(this, BrowserSubImportActivity::class.java)
+                i.putExtra(BrowserSubImportActivity.EXTRA_URL, url)
+                if (name.isNotEmpty()) {
+                    i.putExtra(BrowserSubImportActivity.EXTRA_NAME, name)
+                }
+                startActivityForResult(i, REQ_BROWSER_IMPORT)
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /**
+     * 浏览器导入回来的订阅入库：正文已由 WebView 拿到，不再走
+     * SubFetcher 重下一遍（重下没 Cookie 还会 403）；正文归一化成
+     * YAML 再存，验证 Cookie 加密存进 CfCookieStore，之后自动刷新
+     * 带上它就能直接拉到订阅。
+     */
+    private fun addSubscriptionFromBrowser(
+        name: String?, url: String, body: String, cookieHeader: String?
+    ) {
+        toast("正在导入订阅…")
+        Thread {
+            try {
+                val yaml = BrowserSubImport.normalizeToYaml(body)
+                val result = SubParser.parse(yaml)
+                if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
+                val idx = SubStore.add(prefs, filesDir, name, url, yaml)
+                SubStore.setUserinfo(prefs, idx, null)
+                val host = BrowserSubImport.hostOf(url)
+                if (host != null && !cookieHeader.isNullOrBlank()) {
+                    CfCookieStore(this@MainActivity).put(host, cookieHeader)
+                }
+                runOnUiThread {
+                    buildSubRows()
+                    var msg = "已添加，共 " + result.proxies.size + " 个节点"
+                    if (!cookieHeader.isNullOrBlank()) {
+                        msg += "（浏览器验证已保存，自动更新会带上）"
+                    }
+                    msg += "（点那行切过去）"
+                    toast(msg)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    toast("添加失败：" + (e.message ?: "未知错误"))
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * 带浏览器验证 Cookie 下载订阅：这个站以前浏览器导入过，就把存
+     * 的 Cookie 带上；没存过就是老行为（不带）。
+     */
+    private fun downloadWithCookie(url: String): SubFetcher.DownloadResult {
+        val host = BrowserSubImport.hostOf(url)
+        val cookie = if (host == null) null
+            else CfCookieStore(this).get(host)
+        return SubFetcher.downloadDetailed(url, cookie)
+    }
+
+    /**
+     * 下载失败里 403 + 曾用浏览器 Cookie = 验证过期：清掉旧 Cookie，
+     * 弹“验证已过期，请用浏览器导入重新验证”的框（一键回到浏览器
+     * 导入）。返回 true 表示已处理，调用方不用再报通用失败。
+     * （后台线程里调，弹框自己切回主线程。）
+     */
+    private fun handleExpiredCookie(
+        displayName: String, url: String, e: Exception, hadCookie: Boolean
+    ): Boolean {
+        if (!hadCookie || !BrowserSubImport.isExpiredAuthError(e.message)) return false
+        BrowserSubImport.hostOf(url)?.let { CfCookieStore(this).remove(it) }
+        runOnUiThread {
+            SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+                .setTitle("验证已过期")
+                .setMessage(
+                    "「" + displayName + "」的浏览器验证已过期，" +
+                        "订阅被挡住了（403）。重新验证一次就能恢复自动更新。"
+                )
+                .setPositiveButton("去浏览器导入") { _, _ ->
+                    showBrowserImportDialog(url)
+                }
+                .setNegativeButton("以后再说", null)
+                )
+        }
+        return true
+    }
+
+    /**
+     * 手动添加 Tailscale 节点：订阅 YAML 里 type: tailscale 的节点
+     * 也可以直接导入，这里是给手头只有一把 auth-key 的用户准备的。
+     * auth-key 必填（tskey-auth-…，在 Tailscale 后台生成；自建
+     * Headscale 就填它的预授权 key，并把 control-url 改成自己的
+     * 地址）。其他都可选，不填走核心默认。走扫码节点同一条导入路
+     * （importScannedNodes）：同名覆盖、切过去、选中新节点。
+     */
+    private fun showAddTailscaleDialog() {
+        val layout = android.widget.LinearLayout(this)
+        layout.orientation = android.widget.LinearLayout.VERTICAL
+        layout.setPadding(40, 20, 40, 0)
+        val etName = EditText(this)
+        etName.hint = "节点名（可空，默认 Tailscale）"
+        val etAuthKey = EditText(this)
+        etAuthKey.hint = "auth-key（必填，tskey-auth-…）"
+        val etHostname = EditText(this)
+        etHostname.hint = "设备名（可空，默认自动）"
+        val etControlUrl = EditText(this)
+        etControlUrl.hint = "control-url（可空，默认官方）"
+        val etExitNode = EditText(this)
+        etExitNode.hint = "出口节点 IP（可空，不用出口就空着）"
+        val cbEphemeral = CheckBox(this)
+        cbEphemeral.text = "临时节点（重启后重新注册）"
+        layout.addView(etName)
+        layout.addView(etAuthKey)
+        layout.addView(etHostname)
+        layout.addView(etControlUrl)
+        layout.addView(etExitNode)
+        layout.addView(cbEphemeral)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("添加 Tailscale 节点")
+            .setView(layout)
+            .setPositiveButton("添加") { _, _ ->
+                val authKey = etAuthKey.text.toString().trim()
+                if (authKey.isEmpty()) {
+                    toast("先填 auth-key（在 Tailscale 后台生成）")
+                    return@setPositiveButton
+                }
+                val name = etName.text.toString().trim().ifEmpty { "Tailscale" }
+                val proxy = LinkedHashMap<String, Any?>()
+                proxy["name"] = name
+                proxy["type"] = "tailscale"
+                proxy["auth-key"] = authKey
+                val hostname = etHostname.text.toString().trim()
+                if (hostname.isNotEmpty()) proxy["hostname"] = hostname
+                val controlUrl = etControlUrl.text.toString().trim()
+                if (controlUrl.isNotEmpty()) proxy["control-url"] = controlUrl
+                val exitNode = etExitNode.text.toString().trim()
+                if (exitNode.isNotEmpty()) proxy["exit-node"] = exitNode
+                if (cbEphemeral.isChecked) proxy["ephemeral"] = true
+                // 走代理流量一般要 UDP（DNS、QUIC 都走它），默认开着
+                proxy["udp"] = true
+                importScannedNodes(listOf(proxy), emptyList())
             }
             .setNegativeButton("取消", null)
             )
@@ -1228,7 +1588,8 @@ class MainActivity : Activity() {
         toast("正在下载订阅…")
         Thread {
             try {
-                val dl = SubFetcher.downloadDetailed(url)
+                // 这个站以前浏览器导入过就带上存的验证 Cookie。
+                val dl = downloadWithCookie(url)
                 val result = SubParser.parse(dl.body)
                 if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
                 val idx = SubStore.add(prefs, filesDir, name, url, dl.body)
@@ -1312,6 +1673,71 @@ class MainActivity : Activity() {
 
     // ---- 延迟测试 ----
 
+    /**
+     * 长按菜单：只测这一个节点（复用 runDelayTest 里单节点的测法
+     * measureNode；全量测速跑着时不重复测）。
+     */
+    private fun testSingleNode(item: NodeAdapter.NodeItem) {
+        val mode = DelayTester.parseMode(prefs.getString(DelayTester.PREF_DELAY_MODE, null))
+        if (mode != DelayTester.Mode.TCP && mode != DelayTester.Mode.ICMP && !MiniVpnService.running) {
+            toast("先启动代理再测速（TCP / ICMP 测速不用开代理，在“更多”里切测速方式）")
+            return
+        }
+        if (delayTestRunning) {
+            toast("正在测速…")
+            return
+        }
+        delayTestRunning = true
+        toast("正在测速：" + item.name)
+        NetGuard.record(filesDir, "测延迟", "127.0.0.1:9090", "本机接口")
+        Thread {
+            val testUrl = DelayTester.resolveTestUrl(
+                prefs.getString(DelayTester.PREF_DELAY_URL_PRESET, null),
+                prefs.getString(DelayTester.PREF_DELAY_URL_CUSTOM, null)
+            )
+            val measured = try {
+                measureNode(item, mode, testUrl)
+            } catch (e: Exception) {
+                null
+            }
+            delayTestRunning = false
+            runOnUiThread {
+                if (measured == null) {
+                    toast("测速失败")
+                    return@runOnUiThread
+                }
+                item.setDelayResult(measured.first, measured.second, measured.third)
+                refreshNodeRow(item)
+                updateServerCard()
+            }
+        }.start()
+    }
+
+    /** 长按菜单：收藏 / 取消收藏（原来长按直接干的就是这件事，逻辑原样）。 */
+    private fun toggleFavoriteNode(item: NodeAdapter.NodeItem) {
+        val fav = prefs.getStringSet("fav_nodes", null) ?: emptySet()
+        val updated = FavoriteNodes.toggle(fav, item.name)
+        prefs.edit().putStringSet("fav_nodes", updated).apply()
+        toast(
+            if (updated.contains(item.name)) "已收藏：" + item.name
+            else "已取消收藏：" + item.name
+        )
+        refreshNodeList()
+    }
+
+    /** 长按菜单：复制节点分享链接（SyncShare.nodeShareUri；Hy2/TUIC 等暂不支持）。 */
+    private fun copyNodeLink(item: NodeAdapter.NodeItem) {
+        val map = proxies.firstOrNull { it["name"]?.toString() == item.name }
+        val uri = SyncShare.nodeShareUri(map)
+        if (uri.isNullOrEmpty()) {
+            toast("这个协议暂不支持分享链接")
+            return
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("JCGo 节点", uri))
+        toast("节点链接已复制")
+    }
+
     private fun runDelayTest() {
         // 测速方式在“更多”里选（默认自动）；TCP 直连服务器握手、ICMP 调系统
         // ping，开关没开也能测
@@ -1352,7 +1778,9 @@ class MainActivity : Activity() {
                         val measured = measureNode(item, mode, testUrl)
                         runOnUiThread {
                             item.setDelayResult(measured.first, measured.second, measured.third)
-                            refreshNodeList()
+                            // 只刷这一行：原来调 refreshNodeList() 全量重建 +
+                            // 排序 + 3 次 notify，每出一个结果就全列表重绑一次。
+                            refreshNodeRow(item)
                         }
                     } catch (ignored: Exception) {
                     } finally {
@@ -1453,12 +1881,16 @@ class MainActivity : Activity() {
         return DelayTester.testTcpDelay(sp.first, sp.second)
     }
 
-    /** 生成当前配置（v2.3.4 追加：网站规则 + 自建规则 + 链式代理 + 当前节点 DNS）。 */
+    /** 生成当前配置（v2.3.4 追加：网站规则 + 自建规则 + 链式代理 + 当前节点 DNS；v2.5.0 追加规则集订阅；v2.6.0 追加健康检查容差/lazy 与 IPv6 策略）。 */
     private fun buildConfigWithAll(): String {
         return ConfigGen.buildConfigWithGroups(
             proxies, mode, ensureGeoData(), adBlock, perAppRules(),
             loadCustomGroups(), loadCustomDns(),
-            loadSiteRules(), loadCustomRules(), loadChainOverrides(), loadActiveDns()
+            loadSiteRules(), loadCustomRules(), loadChainOverrides(), loadActiveDns(),
+            loadRuleSetProviders(), loadRuleSetRules(),
+            prefs.getInt("health_tolerance", 50),
+            prefs.getBoolean("health_lazy", true),
+            prefs.getInt("ipv6_mode", 0)
         )
     }
 
@@ -1467,11 +1899,63 @@ class MainActivity : Activity() {
         return SmartGroups.parseSiteRules(prefs.getString(SmartGroups.PREF_SITE_RULES, null))
     }
 
-    /** 自建规则：连接记录建的 + 游戏直连的（都存在 custom_rules）。 */
+    /**
+     * 自建规则：结构化条目（custom_rules_v2）为主，老格式 custom_rules
+     * （连接记录、游戏直连等入口写的）自动合进来；启用且合法的才进配置。
+     */
     private fun loadCustomRules(): List<String> {
-        return ConnRuleBuilder.parseStored(
+        return UserRules.toConfigLines(loadUserRules())
+    }
+
+    /** 读全部自建规则条目（含停用的，界面显示用）。 */
+    private fun loadUserRules(): List<UserRules.Entry> {
+        return UserRules.load(
+            prefs.getString(UserRules.PREF_V2, null),
             prefs.getString(ConnRuleBuilder.PREF_CUSTOM_RULES, null)
         )
+    }
+
+    /** 保存自建规则条目：v2 JSON 与老格式文本两边一起写（删掉的不复活）。 */
+    private fun saveUserRules(entries: List<UserRules.Entry>) {
+        prefs.edit()
+            .putString(UserRules.PREF_V2, UserRules.toStored(entries))
+            .putString(ConnRuleBuilder.PREF_CUSTOM_RULES, UserRules.toLegacyText(entries))
+            .apply()
+    }
+
+    /** 读全部规则集订阅。 */
+    private fun loadRuleSetSubs(): List<RuleSetSubs.Sub> {
+        return RuleSetSubs.load(prefs.getString(RuleSetSubs.PREF_SUBS, null))
+    }
+
+    /** 保存规则集订阅。 */
+    private fun saveRuleSetSubs(subs: List<RuleSetSubs.Sub>) {
+        prefs.edit().putString(RuleSetSubs.PREF_SUBS, RuleSetSubs.toStored(subs)).apply()
+    }
+
+    /** 启用的规则集订阅转成 rule-providers 条目（写配置用）。 */
+    private fun loadRuleSetProviders(): List<Map<String, Any?>> {
+        return RuleSetSubs.toProviderMaps(loadRuleSetSubs())
+    }
+
+    /** 启用的规则集订阅转成 RULE-SET 规则行（写配置用）。 */
+    private fun loadRuleSetRules(): List<String> {
+        return RuleSetSubs.toRuleLines(loadRuleSetSubs())
+    }
+
+    /**
+     * 规则变了就生效：config.apply 不是热重载（CoreRpc 里只校验、
+     * 写明“下次启动核心时生效”），所以在跑就重写配置 + restartProxy，
+     * 没在跑就只保存，下次开启时生效。
+     */
+    private fun applyRulesChange(note: String) {
+        updateRulesView()
+        if (MiniVpnService.running) {
+            restartProxy()
+            toast(note + "，正在重启代理生效")
+        } else {
+            toast(note + "，下次开启代理时生效")
+        }
     }
 
     /** 链式代理：从 prefs（proxy_chain）读，校验不过返回空（不断链）。 */
@@ -1740,14 +2224,28 @@ class MainActivity : Activity() {
      * 排队时记下用户点关的代数——用户在 800ms 内点了关，重起就不执行
      *（旧 bug：延迟重起会把刚关掉的代理又拉起来）。
      */
+    /**
+     * 延迟重起的防抖动：restartProxy 可能被连续调多次（换节点、改规则、
+     * 订阅更新等都调它），原来每次调用都往 handler 里排一个 800ms 后
+     * 的重起，短时间内调 5 次就排 5 次重起，TUN 反复建/拆、核心反复
+     * 起/停，网络栈被折腾到不稳，是手机重启的另一个候选。
+     * 现在只留一个待执行的重起：新调用先取消旧的再排，800ms 内不管
+     * 调多少次，最终只重起一次。
+     */
+    private val restartProxyRunnable = Runnable {
+        if (MiniVpnService.lifecycle.isUserStopGenerationCurrent(restartProxyGen)) {
+            startVpnService()
+        }
+    }
+
+    /** 上面那个 Runnable 用的代数（每次排重起时刷新）。 */
+    private var restartProxyGen: Int = 0
+
     private fun restartProxy() {
-        val gen = MiniVpnService.lifecycle.currentUserStopGeneration()
+        restartProxyGen = MiniVpnService.lifecycle.currentUserStopGeneration()
         stopService(Intent(this, MiniVpnService::class.java))
-        handler.postDelayed({
-            if (MiniVpnService.lifecycle.isUserStopGenerationCurrent(gen)) {
-                startVpnService()
-            }
-        }, 800)
+        handler.removeCallbacks(restartProxyRunnable)
+        handler.postDelayed(restartProxyRunnable, 800)
     }
 
     /**
@@ -1794,10 +2292,14 @@ class MainActivity : Activity() {
 
     /** 立刻画成“已关闭”的样子（乐观显示 + 关动画共用这组文案/颜色）。 */
     private fun renderStopped() {
-        tvStatus.text = "○ 代理未开启"
-        tvStatus.setTextColor(resources.getColor(R.color.text_secondary))
-        tvStatus.setTypeface(null, android.graphics.Typeface.NORMAL)
-        tvSwitchLabel.text = "已关闭"
+        tvStatus.text = getString(R.string.skylark_status_off)
+        tvStatus.setTextColor(resources.getColor(R.color.skylark_text))
+        tvStatus.setTypeface(null, android.graphics.Typeface.BOLD)
+        if (connectedSinceMs != 0L) {
+            connectedSinceMs = 0L
+            prefs.edit().remove("connected_since_ms").apply()
+        }
+        tvConnectTime.text = "00:00:00"
         setSwitchBackground(false)
     }
 
@@ -1885,39 +2387,51 @@ class MainActivity : Activity() {
         // 已清）再按真实状态画。
         if (optimisticOff && MiniVpnService.lifecycle.isAlive()) return
         val stateChanged = running != wasRunning
+        val now = System.currentTimeMillis()
         if (running) {
-            tvStatus.text = "● 代理已开启"
-            tvStatus.setTextColor(resources.getColor(R.color.brand_blue_text))
+            tvStatus.text = getString(R.string.skylark_status_on)
+            tvStatus.setTextColor(resources.getColor(R.color.skylark_text))
             tvStatus.setTypeface(null, android.graphics.Typeface.BOLD)
-            tvSwitchLabel.text = "已开启"
+            // 连接计时：第一次发现已在跑就从现在开始记，存 prefs，杀进程重进也接着计时。
+            if (connectedSinceMs == 0L) {
+                connectedSinceMs = now
+                prefs.edit().putLong("connected_since_ms", now).apply()
+            }
+            tvConnectTime.text = formatElapsed(now - connectedSinceMs)
         } else {
             if (MiniVpnService.lastError != null) {
                 tvStatus.text = "状态：启动失败：" + MiniVpnService.lastError
                 tvStatus.setTextColor(resources.getColor(R.color.red_warn))
             } else {
-                tvStatus.text = "○ 代理未开启"
-                tvStatus.setTextColor(resources.getColor(R.color.text_secondary))
+                tvStatus.text = getString(R.string.skylark_status_off)
+                tvStatus.setTextColor(resources.getColor(R.color.skylark_text))
             }
-            tvStatus.setTypeface(null, android.graphics.Typeface.NORMAL)
-            tvSwitchLabel.text = "已关闭"
+            tvStatus.setTypeface(null, android.graphics.Typeface.BOLD)
+            if (connectedSinceMs != 0L) {
+                connectedSinceMs = 0L
+                prefs.edit().remove("connected_since_ms").apply()
+            }
+            tvConnectTime.text = "00:00:00"
         }
         // 开关背景：状态真变了播过渡动画（点关那下已经播过的不重复播）；
         // 定期刷新只直接设背景。动画只是视觉效果，代理本身早已开/关。
-        if (stateChanged && switchAnimArmed && !optimisticOff && appliedSkinId == "blue") {
+        if (stateChanged && switchAnimArmed && !optimisticOff) {
             if (running) playSwitchOnAnimation() else playSwitchOffAnimation()
         } else {
             setSwitchBackground(running)
         }
-        // 今日流量卡片（代理转发的当天累计）+ 实时速度
-        val now = System.currentTimeMillis()
+        // 服务器卡片（当前节点名 + 协议）+ 上传/下载卡片（实时速度 + 今日累计）
+        updateServerCard()
         val t = TrafficStats.today(filesDir, now)
-        tvTrafficToday.text = "上行 " + TrafficStats.formatBytes(t[0]) +
-            " · 下行 " + TrafficStats.formatBytes(t[1])
+        tvUploadToday.text = getString(R.string.skylark_today_prefix) + " " +
+            TrafficStats.formatBytes(t[0])
+        tvDownloadToday.text = getString(R.string.skylark_today_prefix) + " " +
+            TrafficStats.formatBytes(t[1])
         if (running && MihomoCore.isLoaded()) {
             try {
                 val o = JSONObject(MihomoCore.trafficJson())
-                tvTrafficSpeed.text = "实时上行 " + fmtSpeed(o.optLong("up")) +
-                    " · 下行 " + fmtSpeed(o.optLong("down"))
+                tvUploadSpeed.text = fmtSpeed(o.optLong("up"))
+                tvDownloadSpeed.text = fmtSpeed(o.optLong("down"))
             } catch (ignored: Exception) {
                 // 流量 JSON 解析失败就保持上一次显示
             }
@@ -1959,7 +2473,8 @@ class MainActivity : Activity() {
                 // 统计失败不影响代理本身
             }
         } else if (!running) {
-            tvTrafficSpeed.text = "实时上行 0 B/s · 下行 0 B/s"
+            tvUploadSpeed.text = "0 B/s"
+            tvDownloadSpeed.text = "0 B/s"
         }
         // 刚启动成功就自动测一次延迟
         if (running && !wasRunning) {
@@ -1980,6 +2495,634 @@ class MainActivity : Activity() {
             failoverErrorSeen = null
         }
         wasRunning = running
+    }
+
+    // ---- Skylark 主页：切屏 / 模式 / 服务器卡片 / 连接计时 ----
+
+    /** 底部导航切屏：首页 / 节点 / 规则；设置不切屏，直接进“更多”。 */
+    private fun showTab(tab: Int) {
+        currentTab = tab
+        llHomeView.visibility = if (tab == TAB_HOME) View.VISIBLE else View.GONE
+        llNodesView.visibility = if (tab == TAB_NODES) View.VISIBLE else View.GONE
+        llRulesView.visibility = if (tab == TAB_RULES) View.VISIBLE else View.GONE
+        if (tab == TAB_RULES) updateRulesView()
+        updateNavSelection()
+    }
+
+    /** 底部导航选中态：选中项图标套 pill 底 + 白字粗体，其余灰字。 */
+    private fun updateNavSelection() {
+        setNavItem(ivNavHome, tvNavHome, currentTab == TAB_HOME)
+        setNavItem(ivNavNodes, tvNavNodes, currentTab == TAB_NODES)
+        setNavItem(ivNavRules, tvNavRules, currentTab == TAB_RULES)
+        // 设置直接进“更多”，不占选中态
+        setNavItem(ivNavSettings, tvNavSettings, false)
+    }
+
+    private fun setNavItem(iv: ImageView, tv: TextView, selected: Boolean) {
+        iv.setBackgroundResource(
+            if (selected) R.drawable.skylark_nav_pill else 0
+        )
+        val tint = resources.getColor(
+            if (selected) R.color.skylark_text else R.color.skylark_text_muted
+        )
+        iv.setColorFilter(tint)
+        tv.setTextColor(tint)
+        tv.setTypeface(null, if (selected) android.graphics.Typeface.BOLD
+            else android.graphics.Typeface.NORMAL)
+    }
+
+    /** 模式三段选中态 + 一句话说明（跟着当前 mode 走）。 */
+    private fun updateModeSegment() {
+        val m = RoutingRules.normalizeMode(mode)
+        setSegState(btnModeSmart, m == ConfigGen.MODE_RULE, R.drawable.skylark_seg_left_on, R.drawable.skylark_seg_left_off, R.string.skylark_mode_smart)
+        setSegState(btnModeGlobal, m == ConfigGen.MODE_GLOBAL, R.drawable.skylark_seg_mid_on, R.drawable.skylark_seg_mid_off, R.string.skylark_mode_global)
+        setSegState(btnModeDirect, m == ConfigGen.MODE_DIRECT, R.drawable.skylark_seg_right_on, R.drawable.skylark_seg_right_off, R.string.skylark_mode_direct)
+        tvModeDesc.text = when (m) {
+            ConfigGen.MODE_GLOBAL -> getString(R.string.skylark_mode_desc_global)
+            ConfigGen.MODE_DIRECT -> getString(R.string.skylark_mode_desc_direct)
+            else -> getString(R.string.skylark_mode_desc_smart)
+        }
+    }
+
+    private fun setSegState(
+        tv: TextView, selected: Boolean, onRes: Int, offRes: Int, labelRes: Int
+    ) {
+        tv.text = if (selected) "✓ " + getString(labelRes) else getString(labelRes)
+        tv.setTextColor(resources.getColor(
+            if (selected) R.color.skylark_text else R.color.skylark_text_secondary
+        ))
+        tv.setBackgroundResource(if (selected) onRes else offRes)
+    }
+
+    /**
+     * 首页三段切换模式：写 prefs + 改字段 + 刷三段 UI；
+     * 在跑就重起代理应用新模式（startVpnService 会按当前 mode 重写配置），
+     * 没在跑就只保存，下次开启时生效。
+     */
+    private fun setHomeMode(newMode: String) {
+        val norm = RoutingRules.normalizeMode(newMode)
+        if (norm == RoutingRules.normalizeMode(mode)) {
+            updateModeSegment()
+            return
+        }
+        mode = norm
+        prefs.edit().putString("mode", norm).apply()
+        updateModeSegment()
+        updateRulesView()
+        toast(when (norm) {
+            ConfigGen.MODE_GLOBAL -> getString(R.string.skylark_mode_toast_global)
+            ConfigGen.MODE_DIRECT -> getString(R.string.skylark_mode_toast_direct)
+            else -> getString(R.string.skylark_mode_toast_smart)
+        })
+        if (MiniVpnService.lifecycle.isAlive()) restartProxy()
+    }
+
+    /**
+     * 服务器卡片：当前节点名 + 协议 + 国旗 + 延迟
+     * （自动选择显示“自动（按延迟最快）”，不挂国旗、不显示延迟）。
+     * 延迟取自测速结果：没测过留空、不写假数；<150ms 绿、<300ms 黄、以上红。
+     * 测速结果每出一个就调一次 updateServerCard（定时刷新里），延迟进
+     * 去重 key，变了才重画。
+     */
+    private fun updateServerCard() {
+        val name = selectedNode ?: ConfigGen.AUTO_GROUP_NAME
+        val proto = if (name == ConfigGen.AUTO_GROUP_NAME) {
+            getString(R.string.skylark_server_auto)
+        } else {
+            val map = proxies.firstOrNull { it["name"]?.toString() == name }
+            if (map != null) ProtocolFilter.labelFor(ProtocolFilter.typeOf(map)) else ""
+        }
+        val flag = if (name == ConfigGen.AUTO_GROUP_NAME) "" else RegionUtil.flagFor(name)
+        val delayMs = if (name == ConfigGen.AUTO_GROUP_NAME) null
+        else allNodeItems.firstOrNull { it.name == name }?.delayMs
+        val delayText = when {
+            delayMs == null -> ""
+            delayMs < 0 -> "不通"
+            else -> delayMs.toString() + "ms"
+        }
+        val key = "$name|$proto|$flag|$delayText"
+        if (key == lastServerCardText) return
+        lastServerCardText = key
+        tvServerName.text = name
+        tvServerProto.text = proto
+        tvServerProto.visibility = if (proto.isEmpty()) View.GONE else View.VISIBLE
+        if (flag.isEmpty()) {
+            tvServerFlag.visibility = View.GONE
+        } else {
+            tvServerFlag.text = flag
+            tvServerFlag.visibility = View.VISIBLE
+        }
+        if (delayMs == null) {
+            tvServerDelay.visibility = View.GONE
+        } else {
+            tvServerDelay.text = delayText
+            tvServerDelay.setTextColor(
+                resources.getColor(
+                    when {
+                        delayMs < 0 -> R.color.red_warn
+                        delayMs < 150 -> R.color.green_on
+                        delayMs < 300 -> R.color.amber_mid
+                        else -> R.color.red_warn
+                    }
+                )
+            )
+            tvServerDelay.visibility = View.VISIBLE
+        }
+    }
+
+    /** 规则页：当前模式 + 说明 + 广告拦截状态 + 自建规则列表 + 规则集订阅。 */
+    private fun updateRulesView() {
+        tvRulesMode.text = RoutingRules.label(mode)
+        tvRulesDesc.text = RoutingRules.describe(mode)
+        tvRulesAdblock.text = getString(
+            if (adBlock) R.string.skylark_rules_adblock_on
+            else R.string.skylark_rules_adblock_off
+        )
+        if (::llUserRules.isInitialized) {
+            refreshRuleFormSpinners()
+            refreshUserRulesList()
+            refreshRuleSetList()
+        }
+    }
+
+    // ---- v2.5.0 规则页：自建规则（结构化条目）+ 规则集订阅 ----
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** 策略选项：代理 / 直连 / 拒绝 + 具体节点名（沿用连接记录的做法）。 */
+    private fun ruleTargetOptions(): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        out.add("走代理" to "PROXY")
+        out.add("直连" to "DIRECT")
+        out.add("拒绝" to "REJECT")
+        for (n in SubParser.names(proxies)) out.add("走「$n」" to n)
+        return out
+    }
+
+    /** 添加表单的两个下拉：类型（中文名 + 英文类型）与策略。 */
+    private fun refreshRuleFormSpinners() {
+        val typeLabels = UserRules.FORM_TYPES.map {
+            UserRules.typeLabel(it) + " (" + it + ")"
+        }
+        val prevType = spRuleType.selectedItemPosition.coerceIn(0, typeLabels.size - 1)
+        spRuleType.adapter = ArrayAdapter(
+            this, R.layout.spinner_item_dark, typeLabels
+        )
+        spRuleType.setSelection(prevType)
+        spRuleType.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?, view: View?, pos: Int, id: Long
+            ) {
+                etRuleValue.hint = UserRules.valueHint(
+                    UserRules.FORM_TYPES.getOrNull(pos) ?: "DOMAIN-SUFFIX"
+                )
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        val targets = ruleTargetOptions()
+        val targetAdapter = ArrayAdapter(
+            this, R.layout.spinner_item_dark,
+            targets.map { it.first }
+        )
+        spRuleTarget.adapter = targetAdapter
+        spRuleTarget.tag = targets
+        spRuleSetTarget.adapter = ArrayAdapter(
+            this, R.layout.spinner_item_dark,
+            targets.map { it.first }
+        )
+        spRuleSetTarget.tag = targets
+        val type = UserRules.FORM_TYPES.getOrNull(spRuleType.selectedItemPosition)
+            ?: "DOMAIN-SUFFIX"
+        etRuleValue.hint = UserRules.valueHint(type)
+    }
+
+    /** 自建规则列表：每条一行（类型 + 匹配值 + 策略，开关、上移/下移、删除）。 */
+    private fun refreshUserRulesList() {
+        val entries = loadUserRules()
+        tvUserRulesCount.text = "共 " + entries.size + " 条" +
+            if (entries.isEmpty()) "" else "（排在最前面，优先级最高）"
+        llUserRules.removeAllViews()
+        if (entries.isEmpty()) {
+            val tv = TextView(this)
+            tv.text = "还没有自建规则，在下面加一条，或点导入粘贴规则文本"
+            tv.textSize = 13f
+            tv.setTextColor(resources.getColor(R.color.skylark_text_secondary))
+            tv.setPadding(dp(4), dp(10), dp(4), dp(10))
+            llUserRules.addView(tv)
+            return
+        }
+        for ((index, e) in entries.withIndex()) {
+            llUserRules.addView(buildUserRuleRow(e, index, entries.size))
+        }
+    }
+
+    private fun buildUserRuleRow(
+        e: UserRules.Entry, index: Int, total: Int
+    ): android.widget.LinearLayout {
+        val row = android.widget.LinearLayout(this)
+        row.orientation = android.widget.LinearLayout.HORIZONTAL
+        row.gravity = android.view.Gravity.CENTER_VERTICAL
+        row.setBackgroundResource(R.drawable.skylark_card)
+        row.setPadding(dp(12), dp(10), dp(12), dp(10))
+        val lp = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(6)
+        row.layoutParams = lp
+
+        val texts = android.widget.LinearLayout(this)
+        texts.orientation = android.widget.LinearLayout.VERTICAL
+        texts.layoutParams = android.widget.LinearLayout.LayoutParams(
+            0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        )
+        val tvTitle = TextView(this)
+        tvTitle.text = UserRules.typeLabel(e.type) + "  " + e.value.ifEmpty { "（兜底）" }
+        tvTitle.textSize = 14f
+        tvTitle.setTypeface(null, android.graphics.Typeface.BOLD)
+        tvTitle.setTextColor(resources.getColor(R.color.skylark_text))
+        tvTitle.setSingleLine(true)
+        tvTitle.ellipsize = android.text.TextUtils.TruncateAt.END
+        texts.addView(tvTitle)
+        val tvSub = TextView(this)
+        val err = UserRules.validate(e)
+        tvSub.text = if (err != null) "规则有问题：$err"
+        else UserRules.targetLabel(e.target) + if (e.enabled) "" else " · 已停用"
+        tvSub.textSize = 12f
+        tvSub.setTextColor(resources.getColor(
+            if (err != null) R.color.red_warn else R.color.skylark_text_secondary
+        ))
+        texts.addView(tvSub)
+        row.addView(texts)
+
+        val cb = CheckBox(this)
+        cb.isChecked = e.enabled
+        cb.setOnCheckedChangeListener { _, checked ->
+            val cur = loadUserRules().toMutableList()
+            if (index >= cur.size) return@setOnCheckedChangeListener
+            cur[index] = cur[index].withEnabled(checked)
+            saveUserRules(cur)
+            applyRulesChange(if (checked) "规则已启用" else "规则已停用")
+        }
+        row.addView(cb)
+        row.addView(ruleRowButton("↑", index > 0) {
+            moveUserRule(index, -1)
+        })
+        row.addView(ruleRowButton("↓", index < total - 1) {
+            moveUserRule(index, 1)
+        })
+        row.addView(ruleRowButton("✕", true) {
+            val cur = loadUserRules().toMutableList()
+            if (index >= cur.size) return@ruleRowButton
+            cur.removeAt(index)
+            saveUserRules(cur)
+            applyRulesChange("规则已删除")
+        })
+        return row
+    }
+
+    private fun ruleRowButton(
+        label: String, enabled: Boolean, onClick: () -> Unit
+    ): TextView {
+        val tv = TextView(this)
+        tv.text = label
+        tv.textSize = 16f
+        tv.setTypeface(null, android.graphics.Typeface.BOLD)
+        tv.setTextColor(resources.getColor(
+            if (enabled) R.color.skylark_blue_light else R.color.skylark_text_muted
+        ))
+        tv.setPadding(dp(8), dp(6), dp(8), dp(6))
+        if (enabled) tv.setOnClickListener { onClick() }
+        return tv
+    }
+
+    private fun moveUserRule(index: Int, delta: Int) {
+        val cur = loadUserRules().toMutableList()
+        val to = index + delta
+        if (index < 0 || index >= cur.size || to < 0 || to >= cur.size) return
+        val e = cur.removeAt(index)
+        cur.add(to, e)
+        saveUserRules(cur)
+        applyRulesChange("规则顺序已调")
+    }
+
+    /** 添加表单：类型下拉 + 匹配值 + 策略，校验不过不让进配置、只提示。 */
+    private fun addUserRuleFromForm() {
+        val type = UserRules.FORM_TYPES.getOrNull(spRuleType.selectedItemPosition)
+            ?: "DOMAIN-SUFFIX"
+        val value = etRuleValue.text.toString().trim()
+        @Suppress("UNCHECKED_CAST")
+        val targets = spRuleTarget.tag as? List<Pair<String, String>>
+            ?: ruleTargetOptions()
+        val target = targets.getOrNull(spRuleTarget.selectedItemPosition)?.second
+            ?: "PROXY"
+        val entry = UserRules.Entry(type, value, target, true, 0L)
+        val err = UserRules.validate(entry)
+        if (err != null) {
+            toast(err)
+            return
+        }
+        val cur = loadUserRules().toMutableList()
+        if (cur.any { it.toConfigLine() == entry.toConfigLine() }) {
+            toast("这条规则已经有了")
+            return
+        }
+        cur.add(entry)
+        saveUserRules(UserRules.assignIds(cur))
+        etRuleValue.setText("")
+        applyRulesChange("规则已添加")
+    }
+
+    /** 规则集订阅列表：每条显示名字 + 地址 + 更新时间 + 手动更新/删除。 */
+    private fun refreshRuleSetList() {
+        val subs = loadRuleSetSubs()
+        tvRuleSetsCount.text = "共 " + subs.size + " 条" +
+            if (subs.isEmpty()) "" else "（每天自动重拉一次）"
+        llRuleSets.removeAllViews()
+        if (subs.isEmpty()) {
+            val tv = TextView(this)
+            tv.text = "还没有订阅规则集，点“常用订阅”挑一个，或粘贴规则列表地址添加"
+            tv.textSize = 13f
+            tv.setTextColor(resources.getColor(R.color.skylark_text_secondary))
+            tv.setPadding(dp(4), dp(10), dp(4), dp(10))
+            llRuleSets.addView(tv)
+            return
+        }
+        for (s in subs) {
+            llRuleSets.addView(buildRuleSetRow(s))
+        }
+    }
+
+    private fun buildRuleSetRow(s: RuleSetSubs.Sub): android.widget.LinearLayout {
+        val row = android.widget.LinearLayout(this)
+        row.orientation = android.widget.LinearLayout.HORIZONTAL
+        row.gravity = android.view.Gravity.CENTER_VERTICAL
+        row.setBackgroundResource(R.drawable.skylark_card)
+        row.setPadding(dp(12), dp(10), dp(12), dp(10))
+        val lp = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(6)
+        row.layoutParams = lp
+
+        val texts = android.widget.LinearLayout(this)
+        texts.orientation = android.widget.LinearLayout.VERTICAL
+        texts.layoutParams = android.widget.LinearLayout.LayoutParams(
+            0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        )
+        val tvName = TextView(this)
+        tvName.text = s.name + " · " + UserRules.targetLabel(s.target) +
+            if (s.enabled) "" else " · 已停用"
+        tvName.textSize = 14f
+        tvName.setTypeface(null, android.graphics.Typeface.BOLD)
+        tvName.setTextColor(resources.getColor(R.color.skylark_text))
+        tvName.setSingleLine(true)
+        tvName.ellipsize = android.text.TextUtils.TruncateAt.END
+        texts.addView(tvName)
+        val tvUrl = TextView(this)
+        tvUrl.text = s.url
+        tvUrl.textSize = 12f
+        tvUrl.setTextColor(resources.getColor(R.color.skylark_text_secondary))
+        tvUrl.setSingleLine(true)
+        tvUrl.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        texts.addView(tvUrl)
+        val tvTime = TextView(this)
+        tvTime.text = if (s.updatedAtMs <= 0) "还没更新过" else "已更新 " +
+            SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(s.updatedAtMs)) +
+            if (s.ruleCount > 0) " · " + s.ruleCount + " 条" else ""
+        tvTime.textSize = 12f
+        tvTime.setTextColor(resources.getColor(R.color.skylark_text_muted))
+        texts.addView(tvTime)
+        row.addView(texts)
+
+        val tvUpdate = TextView(this)
+        tvUpdate.text = "更新"
+        tvUpdate.textSize = 13f
+        tvUpdate.setTypeface(null, android.graphics.Typeface.BOLD)
+        tvUpdate.setTextColor(resources.getColor(R.color.skylark_blue_light))
+        tvUpdate.setPadding(dp(8), dp(6), dp(8), dp(6))
+        tvUpdate.setOnClickListener { updateRuleSet(s) }
+        row.addView(tvUpdate)
+        val tvDel = TextView(this)
+        tvDel.text = "✕"
+        tvDel.textSize = 16f
+        tvDel.setTypeface(null, android.graphics.Typeface.BOLD)
+        tvDel.setTextColor(resources.getColor(R.color.skylark_text_muted))
+        tvDel.setPadding(dp(8), dp(6), dp(4), dp(6))
+        tvDel.setOnClickListener {
+            saveRuleSetSubs(loadRuleSetSubs().filter { it.name != s.name })
+            try {
+                File(filesDir, s.cachePath()).delete()
+            } catch (ignored: Exception) {
+            }
+            applyRulesChange("规则集订阅已删除")
+        }
+        row.addView(tvDel)
+        return row
+    }
+
+    /** 常用订阅：内置 4 个 Loyalsoldier 列表，点一个就下载验证后订阅。 */
+    private fun showRuleSetPresetDialog() {
+        val presets = RuleSetSubs.presets()
+        val labels = presets.map {
+            it.name + "（" + UserRules.targetLabel(it.target) + "）\n" + it.url
+        }.toTypedArray()
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("常用规则集订阅")
+            .setItems(labels) { _, which ->
+                val p = presets[which]
+                addRuleSetByUrl(p.url, p.target, p.name, p.behavior)
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /** 按 URL 添加：先下载验证内容（条数>0 才认），失败报错、不写订阅。 */
+    private fun addRuleSetFromForm() {
+        val url = etRuleSetUrl.text.toString().trim()
+        if (url.isEmpty()) {
+            toast("先粘贴规则列表的地址")
+            return
+        }
+        @Suppress("UNCHECKED_CAST")
+        val targets = spRuleSetTarget.tag as? List<Pair<String, String>>
+        val target = targets?.getOrNull(spRuleSetTarget.selectedItemPosition)?.second
+            ?: "PROXY"
+        val nameHint = url.substringAfterLast('/').substringBefore('.')
+            .ifEmpty { "rules" }
+        addRuleSetByUrl(url, target, nameHint, "domain")
+    }
+
+    private fun addRuleSetByUrl(
+        url: String, target: String, nameHint: String, fallbackBehavior: String
+    ) {
+        if (loadRuleSetSubs().any { it.url == url }) {
+            toast("这个地址已经订阅过了")
+            return
+        }
+        toast("正在下载规则列表…")
+        Thread {
+            val text = RuleSetSubs.fetchText(url)
+            if (text == null) {
+                runOnUiThread { toast("下载失败：打不开这个地址，检查链接/网络后重试（旧订阅不受影响）") }
+                return@Thread
+            }
+            val analysis = RuleSetSubs.analyze(text)
+            if (analysis.valid <= 0 || analysis.behavior == null) {
+                runOnUiThread { toast("下载到的内容里没有可用规则（跳过 " + analysis.skipped + " 行），没订阅") }
+                return@Thread
+            }
+            val behavior = analysis.behavior ?: fallbackBehavior
+            var name = RuleSetSubs.sanitizeName(nameHint)
+            val existing = loadRuleSetSubs().map { it.name }.toHashSet()
+            var n = 2
+            while (existing.contains(name)) {
+                name = RuleSetSubs.sanitizeName(nameHint) + "-" + n
+                n++
+            }
+            val sub = RuleSetSubs.Sub(
+                name, url, behavior, target, true,
+                System.currentTimeMillis(), analysis.valid
+            )
+            try {
+                val f = File(filesDir, sub.cachePath())
+                f.parentFile?.mkdirs()
+                f.writeText(text, Charsets.UTF_8)
+            } catch (e: Exception) {
+                runOnUiThread { toast("缓存写不进去：" + e.message) }
+                return@Thread
+            }
+            val updated = loadRuleSetSubs() + sub
+            saveRuleSetSubs(updated)
+            runOnUiThread {
+                etRuleSetUrl.setText("")
+                applyRulesChange("规则集已订阅（" + analysis.valid + " 条）")
+            }
+        }.start()
+    }
+
+    /** 手动更新一条订阅：下载失败报错、保留旧缓存；成功写缓存并立即生效。 */
+    private fun updateRuleSet(sub: RuleSetSubs.Sub) {
+        toast("正在更新「" + sub.name + "」…")
+        Thread {
+            val text = RuleSetSubs.fetchText(sub.url)
+            if (text == null) {
+                runOnUiThread { toast("「" + sub.name + "」更新失败：下载不到，旧缓存还留着") }
+                return@Thread
+            }
+            val analysis = RuleSetSubs.analyze(text)
+            if (analysis.valid <= 0) {
+                runOnUiThread { toast("「" + sub.name + "」更新失败：内容里没有可用规则，旧缓存还留着") }
+                return@Thread
+            }
+            try {
+                val f = File(filesDir, sub.cachePath())
+                f.parentFile?.mkdirs()
+                f.writeText(text, Charsets.UTF_8)
+            } catch (e: Exception) {
+                runOnUiThread { toast("「" + sub.name + "」缓存写不进去：" + e.message) }
+                return@Thread
+            }
+            val behavior = analysis.behavior ?: sub.behavior
+            val fixed = RuleSetSubs.Sub(
+                sub.name, sub.url, behavior, sub.target, sub.enabled,
+                System.currentTimeMillis(), analysis.valid
+            )
+            saveRuleSetSubs(
+                loadRuleSetSubs().map { if (it.name == sub.name) fixed else it }
+            )
+            runOnUiThread { applyRulesChange("「" + sub.name + "」已更新（" + analysis.valid + " 条）") }
+        }.start()
+    }
+
+    /** 导入规则：粘贴文本（逐行校验，坏行跳过并提示数量），或从文件导入。 */
+    private fun showImportRulesDialog() {
+        val et = EditText(this)
+        et.hint = "一行一条，如 DOMAIN-SUFFIX,example.com,DIRECT\n# 开头的行导入后是停用的"
+        et.minLines = 6
+        et.gravity = android.view.Gravity.TOP
+        et.setTextColor(resources.getColor(R.color.skylark_text))
+        et.setHintTextColor(resources.getColor(R.color.skylark_text_muted))
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("导入自建规则")
+            .setView(et)
+            .setPositiveButton("导入") { _, _ ->
+                importRulesText(et.text.toString())
+            }
+            .setNeutralButton("从文件导入") { _, _ ->
+                val i = Intent(Intent.ACTION_GET_CONTENT)
+                i.type = "text/*"
+                i.addCategory(Intent.CATEGORY_OPENABLE)
+                try {
+                    startActivityForResult(
+                        Intent.createChooser(i, "选规则文件"), REQ_RULES_IMPORT
+                    )
+                } catch (e: Exception) {
+                    toast("打不开文件选择：" + e.message)
+                }
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    private fun importRulesText(text: String) {
+        val r = UserRules.importText(text, loadUserRules())
+        if (r.added == 0 && r.skipped == 0) {
+            toast("没有可导入的规则")
+            return
+        }
+        saveUserRules(r.entries)
+        val note = "已导入 " + r.added + " 条" +
+            if (r.skipped > 0) "，跳过 " + r.skipped + " 行坏规则" else ""
+        applyRulesChange(note)
+    }
+
+    /** 导出规则：文本可复制、可分享（停用的写成 # 开头的行）。 */
+    private fun showExportRulesDialog() {
+        val entries = loadUserRules()
+        if (entries.isEmpty()) {
+            toast("还没有自建规则可导出")
+            return
+        }
+        val text = UserRules.exportText(entries)
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 13f
+        tv.setTextColor(resources.getColor(R.color.skylark_text))
+        tv.setPadding(dp(16), dp(12), dp(16), dp(12))
+        val sv = ScrollView(this)
+        sv.addView(tv)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("导出自建规则（" + entries.size + " 条）")
+            .setView(sv)
+            .setPositiveButton("复制") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("JCGo 规则", text))
+                toast("规则已复制到剪贴板")
+            }
+            .setNeutralButton("分享") { _, _ ->
+                val i = Intent(Intent.ACTION_SEND)
+                i.type = "text/plain"
+                i.putExtra(Intent.EXTRA_TEXT, text)
+                try {
+                    startActivity(Intent.createChooser(i, "分享规则"))
+                } catch (e: Exception) {
+                    toast("分享失败：" + e.message)
+                }
+            }
+            .setNegativeButton("关闭", null)
+            )
+    }
+
+    /** 连接计时：毫秒 → HH:MM:SS。 */
+    private fun formatElapsed(ms: Long): String {
+        val s = (ms / 1000).coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return String.format("%02d:%02d:%02d", h, m, sec)
     }
 
     /**
@@ -2194,22 +3337,17 @@ class MainActivity : Activity() {
 
     /** 开关背景：默认蓝皮肤走 XML drawable；换肤后走皮肤主色渐变（v2.3.4）。 */
     private fun setSwitchBackground(running: Boolean) {
-        if (!running) {
-            llSwitch.setBackgroundResource(R.drawable.switch_off)
-            return
-        }
-        if (appliedSkinId == "blue") {
-            llSwitch.setBackgroundResource(R.drawable.switch_on)
-        } else {
-            llSwitch.background =
-                SkinApplier.switchOnDrawable(SkinApplier.currentSkin(prefs))
-        }
+        // Skylark 样式不分皮肤：开是亮蓝圆，关是深灰圆。
+        llSwitch.setBackgroundResource(
+            if (running) R.drawable.skylark_power_on
+            else R.drawable.skylark_power_off
+        )
     }
 
     /** 开的动画：颜色渐变变蓝 + 三圈光晕扩散 + 电源图标轻转 + 液态挤压。 */
     private fun playSwitchOnAnimation() {
         crossfadeSwitchBackground(
-            R.drawable.switch_off, R.drawable.switch_on
+            R.drawable.skylark_power_off, R.drawable.skylark_power_on
         )
         playHaloRings(expand = true)
         wobblePowerIcon(-18f)
@@ -2219,7 +3357,7 @@ class MainActivity : Activity() {
     /** 关的动画：颜色渐变回灰 + 三圈光晕收回 + 电源图标轻转 + 液态挤压。 */
     private fun playSwitchOffAnimation() {
         crossfadeSwitchBackground(
-            R.drawable.switch_on, R.drawable.switch_off
+            R.drawable.skylark_power_on, R.drawable.skylark_power_off
         )
         playHaloRings(expand = false)
         wobblePowerIcon(18f)

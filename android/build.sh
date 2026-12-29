@@ -11,6 +11,12 @@
 #   允许的：Manifest 里 extractNativeLibs=true，安装时系统会解压出来。
 # - 资源：本来就只有一个布局 + 两个圆形 drawable，没什么可裁的。
 #
+# v2.5.0 再压两轮（目标 < 25MiB）：
+# - 手段 1：gomobile bind 加 -ldflags "-s -w"，给 libgojni.so 脱 DWARF
+#   调试信息，实测 .so 原始大小从约 20.5MB 降到约 14.6MB。
+# - 手段 2：zip 之后、zipalign 之前，advzip -z -4 -i 5 用 zopfli 把
+#   全部 deflate 条目重压一次，实测整包再省约 1.1MB。
+#
 # 签名：首次运行自动生成专用的 release keystore
 # （keystore/jc-clash-release.keystore，密码在 keystore/keystore-passwords.txt，
 # 权限 600）。这个 keystore 只属于 JC Clash，不要丢——丢了以后就没法
@@ -25,7 +31,13 @@ JAVA_HOME="$PWD/tools/jdk-17.0.21.1+2"
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 
-AAR="libs/libmihomo-android-v0.3.23.aar"
+AAR="libs/libmihomo-android-v0.3.23-ts.aar"
+# v2.4.2：-ts 是咱们自己重编的 v0.3.23（mihomo v1.19.36 不变），
+# 只改了一处：GO_TAGS 去掉 no_tailscale，Tailscale 出站编进去了。
+# 官方原版 AAR 编译时带 no_tailscale，Tailscale 出站是关掉的。
+# 重编源码在 ~/workspace/ts-aar-build/libmihomo-android（v0.3.23），
+# 只重编了 arm64（App 只发 arm64）；另外两个 ABI 还是官方原版的 .so。
+# 升级上游 AAR 时记得用同样办法重编，不然 Tailscale 又没了。
 AAR_CLASSES="out/aar/classes.jar"
 # 2b 步骤①：自研核 AAR（gomobile 从 ~/workspace/jc-core/mobile 打包，
 # 与 libmihomo AAR 并行、另起变量，不复用同一套）。
@@ -44,7 +56,7 @@ BCUTIL="libs/bcutil-jdk18on-1.78.1.jar"
 KOTLINC="tools/kotlinc/bin/kotlinc"
 R8_JAR="tools/r8.jar"
 OUT=out
-APK="$OUT/jc-clash-release.apk"
+APK="$OUT/JCGO.apk"
 rm -rf "$OUT"
 mkdir -p "$OUT/compiled" "$OUT/classes" "$OUT/dexdir" "$OUT/gen" "$OUT/aar" "$OUT/apk-lib/lib/arm64-v8a"
 
@@ -66,25 +78,33 @@ fi
 PASS="$(cat "$PASSFILE")"
 
 echo "== core verify: AAR 哈希校验 + 生成 core-sha256.txt =="
-# 核心验真分两步：先校验 AAR 文件本身的 SHA256（与 oviron/libmihomo-android
-# v0.3.23 官方 release 公布的哈希比对，对不上直接拒绝构建）；再从这个
+# 核心验真分两步：先校验 AAR 文件本身的 SHA256（与咱们自己重编的
+# -ts 包公布的哈希比对，对不上直接拒绝构建）；再从这个
 # 已验真的 AAR 里取出 arm64 的 libclash.so 算哈希，写进随 App 打包的
 # core-sha256.txt；App 启动核心前拿它验 nativeLibraryDir 里的 .so。
-(cd libs && sha256sum -c libmihomo-android-v0.3.23.aar.sha256) \
+(cd libs && sha256sum -c libmihomo-android-v0.3.23-ts.aar.sha256) \
   || { echo "!! AAR 哈希不对，拒绝构建" >&2; exit 1; }
 rm -rf "$OUT/aar-verify" && mkdir -p "$OUT/aar-verify"
 unzip -o -q "$AAR" -d "$OUT/aar-verify" "jni/arm64-v8a/libclash.so"
 SO_HASH="$(sha256sum "$OUT/aar-verify/jni/arm64-v8a/libclash.so" | awk '{print $1}')"
-printf '%s  libclash.so (arm64-v8a, libmihomo-android v0.3.23, mihomo v1.19.36)\n' \
+printf '%s  libclash.so (arm64-v8a, libmihomo-android v0.3.23-ts custom, mihomo v1.19.36)\n' \
   "$SO_HASH" > app/assets/core-sha256.txt
 echo "libclash.so SHA256: $SO_HASH"
 
 echo "== jc-core AAR（gomobile 打包，2b 步骤①）=="
-# 源码比 AAR 新才重编；无工具链但有旧 AAR + sha256 就校验旧的；
-# 两者都没有就跳过、不阻塞构建（自研核第 4 步才接线）。
+# jc-core 任一 .go 源码比 AAR 新才重编（只看 mobile.go 会漏掉 engine /
+# config / 新协议包的改动，2026-12-26 Hy2/TT 接线时就差点漏重编）；
+# 无工具链但有旧 AAR + sha256 就校验旧的；两者都没有就跳过、不阻塞构建
+#（自研核第 4 步才接线）。
 JC_CORE_OK=0
 if [ -f "$JC_CORE_SRC" ]; then
-  if [ ! -f "$JC_CORE_AAR" ] || [ "$JC_CORE_SRC" -nt "$JC_CORE_AAR" ]; then
+  JC_CORE_NEWER=""
+  if [ ! -f "$JC_CORE_AAR" ]; then
+    JC_CORE_NEWER="missing"
+  else
+    JC_CORE_NEWER="$(find "$HOME/workspace/jc-core" -name '*.go' -newer "$JC_CORE_AAR" 2>/dev/null | head -1)"
+  fi
+  if [ -n "$JC_CORE_NEWER" ]; then
     if [ -d "$JC_CORE_NDK" ] && [ -x "$HOME/go/bin/gomobile" ]; then
       echo "gomobile 重新打 jc-core.aar…"
       mkdir -p "$HOME/workspace/jc-core/.tmp-test"
@@ -97,6 +117,7 @@ if [ -f "$JC_CORE_SRC" ]; then
         ANDROID_NDK_HOME="$JC_CORE_NDK" \
         TMPDIR="$HOME/workspace/jc-core/.tmp-test" \
         gomobile bind -target=android/arm64 -androidapi 26 \
+          -ldflags "-s -w" \
           -o "$HOME/workspace/mini-clash-android/$JC_CORE_AAR" ./mobile)
       (cd libs && sha256sum jc-core.aar > jc-core.aar.sha256)
       JC_CORE_OK=1
@@ -209,6 +230,25 @@ cd "$OUT/dexdir" && zip -q ../unaligned.apk classes*.dex && cd ../..
 # 注意：这里不用 -0；libclash.so 压过之后 APK 能小约 27MB。
 # extractNativeLibs=true，安装时系统会解压 .so，压缩存放不影响运行。
 cd "$OUT/apk-lib" && zip -9 -q ../unaligned.apk lib/arm64-v8a/libclash.so lib/arm64-v8a/libmihomo-jni.so lib/arm64-v8a/libgojni.so && cd ../..
+
+echo "== zopfli recompress (.so 用 zopfli 重压) =="
+# v2.5.0：zip -9 只是 zlib 级别 9，两个大 .so（libclash.so、libgojni.so）
+# 再用 zopfli（advzip -z -4）重压一次，实测整包再省约 1.1MB。
+# advzip 在 zip 里原地重压全部 deflate 条目（.so 是大头，dex/资源
+# 顺带也压一点），解出的 .so 字节与原来一模一样，unzip -t 全过才算过；
+# -i 5 轮，旧包实测整包 6 分 36 秒、省 1,108,390 字节。
+# advzip 是 apt 装的 advancecomp（/usr/bin/advzip），VM 重启可能丢，
+# 缺了先尝试重装，重装不上直接失败，别静默出大包。
+if ! command -v advzip >/dev/null 2>&1; then
+  echo "advzip 不在，尝试 apt 重装 advancecomp…"
+  apt-get install -y -qq advancecomp || true
+fi
+command -v advzip >/dev/null 2>&1 || { echo "!! 缺少 advzip（advancecomp），zopfli 重压做不了，拒绝构建" >&2; exit 1; }
+ZOPFLI_START="$(date +%s)"
+advzip -z -4 -i 5 -q "$OUT/unaligned.apk"
+echo "zopfli 重压耗时 $(( $(date +%s) - ZOPFLI_START )) 秒"
+unzip -t -q "$OUT/unaligned.apk" || { echo "!! zopfli 重压后 unzip -t 不通过" >&2; exit 1; }
+ls -lh "$OUT/unaligned.apk"
 
 echo "== zipalign =="
 # .so 是压缩存放的，不能做页对齐（-p 只对未压缩条目有效），只做 4 字节对齐。

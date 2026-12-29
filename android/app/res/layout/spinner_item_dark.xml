@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.5.0 深色下拉条目：白字 14sp（规则表单、订阅下拉的 Spinner 用，
+     系统默认条目在深色卡片上是深字、看不清）。 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:ellipsize="end"
+    android:maxLines="1"
+    android:padding="8dp"
+    android:textColor="@color/skylark_text"
+    android:textSize="14sp" />

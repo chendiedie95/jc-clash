@@ -745,17 +745,17 @@ func TestNodeMapAPI(t *testing.T) {
 }
 
 func TestRulesOrderAPI(t *testing.T) {
-	a := &App{state: AppState{CustomRules: []CustomRule{
-		{Kind: "site", Value: "a.com", Action: "DIRECT"},
-		{Kind: "site", Value: "b.com", Action: "PROXY"},
+	a := &App{dataDir: t.TempDir(), state: AppState{RuleItems: []RuleItem{
+		{Type: "DOMAIN", Value: "a.com", Action: "DIRECT", Enabled: true},
+		{Type: "DOMAIN", Value: "b.com", Action: "PROXY", Enabled: true},
 	}}}
 	defer setTestApp(t, a)()
 	rec := postJSON(t, apiRulesOrder, "/api/rules-order", `{"order":[1,0]}`)
 	if !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("规则重排应 ok：%s", rec.Body.String())
 	}
-	if a.state.CustomRules[0].Value != "b.com" {
-		t.Fatalf("重排后第一条应为 b.com，实际 %+v", a.state.CustomRules)
+	if a.state.RuleItems[0].Value != "b.com" {
+		t.Fatalf("重排后第一条应为 b.com，实际 %+v", a.state.RuleItems)
 	}
 	rec = postJSON(t, apiRulesOrder, "/api/rules-order", `{"order":[0,0]}`)
 	if strings.Contains(rec.Body.String(), `"ok":true`) {

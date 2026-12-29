@@ -409,21 +409,38 @@ func strMapOf(v interface{}) map[string]interface{} {
 // nodeFromMap：把 proxyMaps 里的一条节点 map 转成 coreapi.Node（DESIGN.md §5.4）。
 // 转换规则：type/name/server/port/uuid/tls/servername/fingerprint/alpn/flow/
 // network 按键直取；reality-opts 是嵌套 map：public-key → RealityPublicKey，
-// short-id → RealityShortID；缺字段不补默认值、不猜测，缺了就是缺了，
-// 校验时报出来。Raw 透传整条 map（敏感字段落盘/分享前必须脱敏）。
+// short-id → RealityShortID；Hy2 / TT 的 SNI 在 map 里叫 "sni"，
+// servername 为空时认 sni；username / cipher / alterId / congestion-controller /
+// udp-relay-mode / zero-rtt / skip-cert-verify / obfs / obfs-password /
+// ports / hop-interval / up / down / client-random-auth-key 按键直取（hop-interval 认 "60s" 或秒数；
+// up / down 是 Hy2 带宽，认 "100 Mbps" / "10 MB/s" / 字节数，见 parseBandwidth；
+// client-random-auth-key 是 TT 的 client_random 派生 key（hex，snake_case 键也认）。
+// 缺字段不补默认值、不猜测，缺了就是缺了，校验时报出来。
+// Raw 透传整条 map（敏感字段落盘/分享前必须脱敏）。
 func nodeFromMap(m map[string]interface{}) coreapi.Node {
 	n := coreapi.Node{
-		Type:        strField(m, "type"),
-		Name:        strField(m, "name"),
-		Server:      strField(m, "server"),
-		UUID:        strField(m, "uuid"),
-		Password:    strField(m, "password"),
-		TLS:         false,
-		ServerName:  strField(m, "servername"),
-		Fingerprint: strField(m, "fingerprint"),
-		Flow:        strField(m, "flow"),
-		Network:     strField(m, "network"),
-		Raw:         m,
+		Type:                strField(m, "type"),
+		Name:                strField(m, "name"),
+		Server:              strField(m, "server"),
+		UUID:                strField(m, "uuid"),
+		Password:            strField(m, "password"),
+		TLS:                 false,
+		ServerName:          strField(m, "servername", "sni"),
+		Fingerprint:         strField(m, "fingerprint"),
+		Flow:                strField(m, "flow"),
+		Network:             strField(m, "network"),
+		Username:            strField(m, "username"),
+		ClientRandomAuthKey: strField(m, "client-random-auth-key", "client_random_auth_key"),
+		Cipher:              strField(m, "cipher"),
+		AlterID:             intField(m, "alterId"),
+		CongestionControl:   strField(m, "congestion-controller"),
+		UDPRelayMode:        strField(m, "udp-relay-mode"),
+		ObfsType:            strField(m, "obfs"),
+		ObfsPassword:        strField(m, "obfs-password"),
+		HopPorts:            strField(m, "ports"),
+		UpBandwidthBps:      parseBandwidth(m["up"]),
+		DownBandwidthBps:    parseBandwidth(m["down"]),
+		Raw:                 m,
 	}
 	if p, ok := proxyPortOf(m["port"]); ok {
 		n.Port = p
@@ -431,18 +448,133 @@ func nodeFromMap(m map[string]interface{}) coreapi.Node {
 	if tls, ok := m["tls"].(bool); ok {
 		n.TLS = tls
 	}
+	if skip, ok := m["skip-cert-verify"].(bool); ok {
+		n.SkipCertVerify = skip
+	}
+	if zr, ok := m["zero-rtt"].(bool); ok {
+		n.ZeroRTT = zr
+	}
+	n.HopIntervalSeconds = parseHopInterval(m["hop-interval"])
 	if alpn, ok := m["alpn"].([]interface{}); ok {
 		for _, v := range alpn {
 			if s, ok := v.(string); ok {
 				n.ALPN = append(n.ALPN, s)
 			}
 		}
+	} else if alpn, ok := m["alpn"].([]string); ok {
+		n.ALPN = append(n.ALPN, alpn...)
+	} else if s, ok := m["alpn"].(string); ok && s != "" {
+		n.ALPN = append(n.ALPN, s)
 	}
 	if ro := strMapOf(m["reality-opts"]); ro != nil {
 		n.RealityPublicKey = strField(ro, "public-key")
 		n.RealityShortID = strField(ro, "short-id")
 	}
 	return n
+}
+
+// parseHopInterval：hop-interval 解析——数字是秒数，字符串认 "60s" / "60"，
+// 解析失败返回 0（Hy2 默认 60 秒）。
+func parseHopInterval(v interface{}) int {
+	switch t := v.(type) {
+	case int:
+		return t
+	case int64:
+		return int(t)
+	case float64:
+		return int(t)
+	case string:
+		s := strings.TrimSpace(t)
+		s = strings.TrimSuffix(s, "s")
+		s = strings.TrimSuffix(s, "S")
+		if n, err := strconv.Atoi(s); err == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+// parseBandwidth：Hy2 up / down 带宽解析，返回字节/秒。
+// 数字直取（就是字节/秒）；字符串认 "100 Mbps" / "10 MB/s" /
+// "1.5 Gbps" / "1024"（裸数字 = 字节/秒）；解析失败返回 0（缺字段）。
+// 单位约定（与 Clash 订阅写法一致）：带 bps 后缀的按比特算（除以 8），
+// 不带 bps 的按字节算；K/M/G/T 按 1000 进，Ki/Mi/Gi/Ti 按 1024 进。
+// 单位不区分大小写，所以 "MBps" 这种写法与 "Mbps" 无法区分、一律按
+// 比特算——要写字节就用 "MB/s" 或 "MB"。负数原样返回，
+// 由 hysteria2.ValidateNode 拒掉（不在这里静默成 0）。
+func parseBandwidth(v interface{}) int64 {
+	switch t := v.(type) {
+	case int:
+		return int64(t)
+	case int64:
+		return t
+	case float64:
+		return int64(t)
+	case string:
+		return parseBandwidthString(strings.TrimSpace(t))
+	}
+	return 0
+}
+
+func parseBandwidthString(s string) int64 {
+	if s == "" {
+		return 0
+	}
+	i := 0
+	for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '.' || s[i] == '-' || s[i] == '+') {
+		i++
+	}
+	if i == 0 {
+		return 0
+	}
+	num, err := strconv.ParseFloat(s[:i], 64)
+	if err != nil {
+		return 0
+	}
+	unit := strings.ToLower(strings.TrimSpace(s[i:]))
+	unit = strings.TrimSuffix(unit, "/s")
+	mult := 1.0
+	isBits := false
+	switch unit {
+	case "", "b":
+		// 字节，不缩放。
+	case "kb":
+		mult = 1e3
+	case "mb":
+		mult = 1e6
+	case "gb":
+		mult = 1e9
+	case "tb":
+		mult = 1e12
+	case "kib":
+		mult = 1024
+	case "mib":
+		mult = 1024 * 1024
+	case "gib":
+		mult = 1024 * 1024 * 1024
+	case "tib":
+		mult = 1024 * 1024 * 1024 * 1024
+	case "bps", "bit", "bits":
+		isBits = true
+	case "kbps", "kbit", "kbits":
+		mult, isBits = 1e3, true
+	case "mbps", "mbit", "mbits":
+		mult, isBits = 1e6, true
+	case "gbps", "gbit", "gbits":
+		mult, isBits = 1e9, true
+	case "tbps", "tbit", "tbits":
+		mult, isBits = 1e12, true
+	default:
+		return 0
+	}
+	v := num * mult
+	if isBits {
+		v /= 8
+	}
+	if v >= 9.22e18 {
+		return int64(^uint64(0) >> 1)
+	}
+	return int64(v)
 }
 
 // nodesFromProxyMaps：整份 proxyMaps 转结构化节点表（Start 的 cfg 用）。

@@ -961,21 +961,21 @@ func TestAppUpdateDownloadSources(t *testing.T) {
 	if srcs[0].Name != "GitHub Pages" || srcs[1].Name != "GitHub" || srcs[2].Name != "Vercel" {
 		t.Errorf("下载源顺序应是 GitHub Pages → GitHub → Vercel，得 %v", srcs)
 	}
-	if !strings.Contains(srcs[0].AssetURL, "https://chendiedie95.github.io/jcgo-downloads/JCClash.exe") {
+	if !strings.Contains(srcs[0].AssetURL, "https://chendiedie95.github.io/jcgo-downloads/JCGO.exe") {
 		t.Errorf("GitHub Pages 地址不对：%q", srcs[0].AssetURL)
 	}
-	if !strings.Contains(srcs[1].AssetURL, "github.com/chendiedie95/jc-clash/releases/download/v2.3.7/JCClash.exe") {
+	if !strings.Contains(srcs[1].AssetURL, "github.com/chendiedie95/jc-clash/releases/download/v2.3.7/JCGO.exe") {
 		t.Errorf("GitHub 地址不对：%q", srcs[1].AssetURL)
 	}
-	if !strings.Contains(srcs[2].AssetURL, "https://jcgo-downloads.vercel.app/JCClash.exe") {
+	if !strings.Contains(srcs[2].AssetURL, "https://jcgo-downloads.vercel.app/JCGO.exe") {
 		t.Errorf("Vercel 地址不对：%q", srcs[2].AssetURL)
 	}
 	// exe 与 .sha256 成对取自同一源、配对校验
 	for _, s := range srcs {
-		if !strings.HasSuffix(s.ShaURL, "JCClash.exe.sha256") {
+		if !strings.HasSuffix(s.ShaURL, "JCGO.exe.sha256") {
 			t.Errorf("源 %s 的 .sha256 地址不对：%q", s.Name, s.ShaURL)
 		}
-		if !strings.HasPrefix(s.ShaURL, strings.TrimSuffix(s.AssetURL, "JCClash.exe")) {
+		if !strings.HasPrefix(s.ShaURL, strings.TrimSuffix(s.AssetURL, "JCGO.exe")) {
 			t.Errorf("源 %s 的 exe 与 .sha256 不在同一处：%q vs %q", s.Name, s.AssetURL, s.ShaURL)
 		}
 	}
@@ -990,7 +990,7 @@ func TestAppUpdateDownloadSources(t *testing.T) {
 	}
 	// tag 是变量、不是写死的版本号：换 tag，GitHub 这一路的地址跟着变
 	srcs = appUpdateDownloadSources("v9.9.9")
-	if !strings.Contains(srcs[1].AssetURL, "/releases/download/v9.9.9/JCClash.exe") {
+	if !strings.Contains(srcs[1].AssetURL, "/releases/download/v9.9.9/JCGO.exe") {
 		t.Errorf("tag 应拼进 GitHub 地址：%q", srcs[1].AssetURL)
 	}
 	// Pages/Vercel 地址可用环境变量覆盖（测试用）

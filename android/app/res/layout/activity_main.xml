@@ -1,338 +1,1007 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- JC Clash v2.3 清新蓝：浅色底 #F4F8FF、白圆角卡片、主色蓝 #2F7CF6。
-     主界面只留订阅·选节点·开关三件事：标题栏（JC Clash + 圆形“＋”开订阅
-     菜单 + 更多）、大圆形开关、协议胶囊、节点卡片、今日流量。
-     分流规则的选法在“更多”里，不摆主界面。
-     订阅链接原文不在主界面；点“＋”弹出订阅下拉菜单（遮罩 + 大卡片）。
-     clipChildren 关掉：开关光晕扩散时三圈蓝光要画到开关容器外面。 -->
+<!-- JCGo v2.6 Skylark 深色主页：底近黑 #0B0B10、卡片深灰、亮蓝电源键。
+     布局照 Skylark 效果图：标题 JCGo + 大圆形电源键（带深蓝底盘）+
+     已连接/计时 + 服务器卡片 + 模式三段切换 + 上传/下载卡片 +
+     底部四栏导航（首页/节点/规则/设置）。
+     首页/节点/规则三屏共用一个 Activity 切 visibility；设置直接进“更多”。
+     节点列表、订阅下拉菜单、更新横幅、流量统计逻辑都不动，只换壳。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root_main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/page_bg_fresh"
+    android:background="@color/skylark_bg"
     android:fitsSystemWindows="true"
     android:clipChildren="false">
-
-    <!-- v2.3.4 液态玻璃背景：底渐变 + 三团光斑（静态绘制，不动画）。 -->
-    <com.jcclash.GlassBackgroundView
-        android:id="@+id/bg_glass"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:clipChildren="false"
-        android:padding="16dp">
+        android:orientation="vertical">
 
-        <!-- 标题行：JCGo（Go 一词蓝色）+ 圆形“＋”+ 更多 -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="JC "
-                android:textSize="24sp"
-                android:textStyle="bold"
-                android:textColor="@color/ink" />
-
-            <TextView
-                android:id="@+id/tv_title_go"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Go"
-                android:textSize="24sp"
-                android:textStyle="bold"
-                android:textColor="@color/brand_blue_text" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
-
-            <Button
-                android:id="@+id/btn_add_sub"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:background="@drawable/plus_circle"
-                android:elevation="4dp"
-                android:text="＋"
-                android:textColor="@color/white"
-                android:textSize="22sp" />
-
-            <Button
-                android:id="@+id/btn_more"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/action_more"
-                android:textColor="@color/ink" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tv_subtitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="@string/home_subtitle"
-            android:textSize="13sp"
-            android:textColor="@color/text_secondary" />
-
-        <!-- 更新横幅：Wi-Fi 下新版自动下好后弹在这里，点“安装”才走系统
-             安装器；下载/验签失败也在这里明说原因。平时隐藏。 -->
-        <LinearLayout
-            android:id="@+id/ll_update_banner"
-            android:tag="glass_card"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/banner_bg"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="12dp"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/tv_update_banner"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:textColor="@color/ink"
-                android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/btn_update_install"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/btn_primary"
-                android:text="@string/action_install"
-                android:textColor="@color/white"
-                android:visibility="gone" />
-
-            <Button
-                android:id="@+id/btn_update_retry"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/btn_primary"
-                android:text="@string/action_retry"
-                android:textColor="@color/white"
-                android:visibility="gone" />
-
-            <Button
-                android:id="@+id/btn_update_dismiss"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/action_later"
-                android:textColor="@color/ink" />
-        </LinearLayout>
-
-        <!-- 大圆形开关：蓝渐变圆 + 电源图标 + 已开启/已关闭。
-             外面一圈 FrameLayout 放三圈光晕（平时透明，播动画时从开关中心
-             往外扩）；clipChildren 关掉，光晕能画到框外面。 -->
-        <FrameLayout
-            android:layout_width="160dp"
-            android:layout_height="160dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="4dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             android:clipChildren="false"
-            android:elevation="6dp">
+            android:orientation="vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingTop="16dp">
 
-            <View
-                android:id="@+id/v_halo1"
-                android:layout_width="120dp"
-                android:layout_height="120dp"
-                android:layout_gravity="center"
-                android:alpha="0"
-                android:background="@drawable/halo_ring" />
-
-            <View
-                android:id="@+id/v_halo2"
-                android:layout_width="120dp"
-                android:layout_height="120dp"
-                android:layout_gravity="center"
-                android:alpha="0"
-                android:background="@drawable/halo_ring" />
-
-            <View
-                android:id="@+id/v_halo3"
-                android:layout_width="120dp"
-                android:layout_height="120dp"
-                android:layout_gravity="center"
-                android:alpha="0"
-                android:background="@drawable/halo_ring" />
-
+            <!-- 更新横幅：Wi-Fi 下新版自动下好后弹在这里，点“安装”才走系统
+                 安装器；下载/验签失败也在这里明说原因。平时隐藏。 -->
             <LinearLayout
-                android:id="@+id/ll_switch"
-                android:layout_width="120dp"
-                android:layout_height="120dp"
-                android:layout_gravity="center"
-                android:background="@drawable/switch_off"
-                android:elevation="10dp"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <ImageView
-                    android:id="@+id/iv_power"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:src="@drawable/ic_power"
-                    android:contentDescription="开关" />
+                android:id="@+id/ll_update_banner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/banner_dark"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="12dp"
+                android:visibility="gone">
 
                 <TextView
-                    android:id="@+id/tv_switch_label"
+                    android:id="@+id/tv_update_banner"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/skylark_text"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/btn_update_install"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/state_off"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/btn_primary"
+                    android:text="@string/action_install"
                     android:textColor="@color/white"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/btn_update_retry"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/btn_primary"
+                    android:text="@string/action_retry"
+                    android:textColor="@color/white"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/btn_update_dismiss"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/btn_secondary_dark"
+                    android:text="@string/action_later"
+                    android:textColor="@color/skylark_text" />
             </LinearLayout>
-        </FrameLayout>
 
-        <!-- 状态行：● 代理已开启 -->
-        <TextView
-            android:id="@+id/tv_status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="10dp"
-            android:text="@string/status_proxy_off"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
-
-        <!-- 节点标题行：节点 · 按协议选 + 测速 + 延迟排序 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
+            <!-- 三屏容器：首页 / 节点 / 规则，同一时间只显示一个 -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
                 android:layout_weight="1"
-                android:text="@string/label_node"
-                android:textColor="@color/ink"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:clipChildren="false">
 
-            <CheckBox
-                android:id="@+id/cb_hide_dead"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:checked="true"
-                android:text="@string/action_hide_dead"
-                android:textSize="12sp" />
+                <!-- ============ 首页 ============ -->
+                <!-- 首页固定头：开关 + 状态行。上下滑动时这部分不动，
+                     只有下面的服务器卡片 / 模式 / 速度卡片跟着滚。 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btn_delay"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/action_speed_test"
-                android:textColor="@color/ink" />
+                        <!-- 大圆形开关：深蓝底盘 + 亮蓝电源圆 + 电源图标。
+                             外面三圈光晕（平时透明，播动画时从开关中心往外扩）。 -->
+                        <FrameLayout
+                            android:layout_width="230dp"
+                            android:layout_height="230dp"
+                            android:layout_gravity="center_horizontal"
+                            android:layout_marginTop="8dp"
+                            android:clipChildren="false"
+                            android:elevation="6dp">
 
-            <Button
-                android:id="@+id/btn_sort"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/action_sort_by_delay"
-                android:textColor="@color/ink" />
+                            <View
+                                android:id="@+id/v_halo_disc"
+                                android:layout_width="230dp"
+                                android:layout_height="230dp"
+                                android:layout_gravity="center"
+                                android:background="@drawable/skylark_halo_disc" />
+
+                            <View
+                                android:id="@+id/v_halo1"
+                                android:layout_width="180dp"
+                                android:layout_height="180dp"
+                                android:layout_gravity="center"
+                                android:alpha="0"
+                                android:background="@drawable/halo_ring" />
+
+                            <View
+                                android:id="@+id/v_halo2"
+                                android:layout_width="180dp"
+                                android:layout_height="180dp"
+                                android:layout_gravity="center"
+                                android:alpha="0"
+                                android:background="@drawable/halo_ring" />
+
+                            <View
+                                android:id="@+id/v_halo3"
+                                android:layout_width="180dp"
+                                android:layout_height="180dp"
+                                android:layout_gravity="center"
+                                android:alpha="0"
+                                android:background="@drawable/halo_ring" />
+
+                            <LinearLayout
+                                android:id="@+id/ll_switch"
+                                android:layout_width="180dp"
+                                android:layout_height="180dp"
+                                android:layout_gravity="center"
+                                android:background="@drawable/skylark_power_off"
+                                android:elevation="10dp"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <ImageView
+                                    android:id="@+id/iv_power"
+                                    android:layout_width="46dp"
+                                    android:layout_height="46dp"
+                                    android:contentDescription="开关"
+                                    android:src="@drawable/ic_power" />
+                            </LinearLayout>
+                        </FrameLayout>
+
+                        <!-- 状态行：已连接 / 未连接 + 连接计时 -->
+                        <TextView
+                            android:id="@+id/tv_status"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center_horizontal"
+                            android:layout_marginTop="20dp"
+                            android:text="@string/skylark_status_off"
+                            android:textColor="@color/skylark_text"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_connect_time"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center_horizontal"
+                            android:layout_marginTop="4dp"
+                            android:text="00:00:00"
+                            android:textColor="@color/skylark_text_secondary"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+                </LinearLayout>
+
+                <ScrollView
+                    android:id="@+id/ll_home_view"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipChildren="false"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:orientation="vertical"
+                        android:paddingBottom="12dp">
+
+
+
+                        <!-- 服务器卡片：点开切到节点页选节点 -->
+                        <LinearLayout
+                            android:id="@+id/ll_server_card"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="28dp"
+                            android:background="@drawable/skylark_card"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:foreground="?android:attr/selectableItemBackground"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/skylark_server"
+                                android:textColor="@color/skylark_text_secondary"
+                                android:textSize="13sp" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <!-- 国旗：按节点名识别地区，认不出来不显示 -->
+                                <TextView
+                                    android:id="@+id/tv_server_flag"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="6dp"
+                                    android:textColor="@color/skylark_text"
+                                    android:textSize="20sp"
+                                    android:visibility="gone" />
+
+                                <TextView
+                                    android:id="@+id/tv_server_name"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/skylark_server_none"
+                                    android:textColor="@color/skylark_text"
+                                    android:textSize="20sp"
+                                    android:textStyle="bold" />
+
+                                <!-- 当前节点延迟：没测过留空不写假数；<150ms 绿、<300ms 黄、以上红 -->
+                                <TextView
+                                    android:id="@+id/tv_server_delay"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="8dp"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold"
+                                    android:visibility="gone" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="›"
+                                    android:textColor="@color/skylark_text_muted"
+                                    android:textSize="28sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tv_server_proto"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:textColor="@color/skylark_text_secondary"
+                                android:textSize="14sp" />
+                        </LinearLayout>
+
+                        <!-- 模式卡片：智能 / 全局 / 直连三段切换 + 一句话说明 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/skylark_card"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/skylark_mode"
+                                android:textColor="@color/skylark_text_secondary"
+                                android:textSize="13sp" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:background="@drawable/skylark_seg_container"
+                                android:orientation="horizontal">
+
+                                <TextView
+                                    android:id="@+id/btn_mode_smart"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:background="@drawable/skylark_seg_left_on"
+                                    android:gravity="center"
+                                    android:padding="10dp"
+                                    android:text="@string/skylark_mode_smart"
+                                    android:textColor="@color/skylark_text"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/btn_mode_global"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:background="@drawable/skylark_seg_mid_off"
+                                    android:gravity="center"
+                                    android:padding="10dp"
+                                    android:text="@string/skylark_mode_global"
+                                    android:textColor="@color/skylark_text_secondary"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/btn_mode_direct"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:background="@drawable/skylark_seg_right_off"
+                                    android:gravity="center"
+                                    android:padding="10dp"
+                                    android:text="@string/skylark_mode_direct"
+                                    android:textColor="@color/skylark_text_secondary"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/tv_mode_desc"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="@string/skylark_mode_desc_smart"
+                                android:textColor="@color/skylark_text_secondary"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+
+                        <!-- 今日流量卡片：今日上传 / 下载累计（从上下行卡片里抽出来单放一张卡） -->
+                        <LinearLayout
+                            android:id="@+id/ll_today_card"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/skylark_card"
+                            android:orientation="vertical"
+                            android:padding="16dp">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/skylark_today_title"
+                                android:textColor="@color/skylark_text_secondary"
+                                android:textSize="13sp" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:orientation="horizontal">
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="↑"
+                                        android:textColor="@color/skylark_blue"
+                                        android:textSize="14sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tv_upload_today"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="4dp"
+                                        android:text="@string/skylark_today_zero"
+                                        android:textColor="@color/skylark_text"
+                                        android:textSize="14sp" />
+                                </LinearLayout>
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="↓"
+                                        android:textColor="@color/skylark_blue"
+                                        android:textSize="14sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tv_download_today"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="4dp"
+                                        android:text="@string/skylark_today_zero"
+                                        android:textColor="@color/skylark_text"
+                                        android:textSize="14sp" />
+                                </LinearLayout>
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- 上传 / 下载卡片：实时速度；点开看各节点用量 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:id="@+id/ll_up_card"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/skylark_card"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:foreground="?android:attr/selectableItemBackground"
+                                android:orientation="vertical"
+                                android:padding="16dp">
+
+                                <LinearLayout
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="↑"
+                                        android:textColor="@color/skylark_blue"
+                                        android:textSize="16sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="4dp"
+                                        android:text="@string/skylark_upload"
+                                        android:textColor="@color/skylark_text_secondary"
+                                        android:textSize="14sp" />
+                                </LinearLayout>
+
+                                <TextView
+                                    android:id="@+id/tv_upload_speed"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="0 B/s"
+                                    android:textColor="@color/skylark_text"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/ll_down_card"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/skylark_card"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:foreground="?android:attr/selectableItemBackground"
+                                android:orientation="vertical"
+                                android:padding="16dp">
+
+                                <LinearLayout
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:text="↓"
+                                        android:textColor="@color/skylark_blue"
+                                        android:textSize="16sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="4dp"
+                                        android:text="@string/skylark_download"
+                                        android:textColor="@color/skylark_text_secondary"
+                                        android:textSize="14sp" />
+                                </LinearLayout>
+
+                                <TextView
+                                    android:id="@+id/tv_download_speed"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="0 B/s"
+                                    android:textColor="@color/skylark_text"
+                                    android:textSize="18sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </LinearLayout>
+                </ScrollView>
+
+                <!-- ============ 节点页 ============ -->
+                <LinearLayout
+                    android:id="@+id/ll_nodes_view"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/skylark_nodes_title"
+                            android:textColor="@color/skylark_text"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <CheckBox
+                            android:id="@+id/cb_hide_dead"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:checked="true"
+                            android:text="@string/action_hide_dead"
+                            android:textColor="@color/skylark_text_secondary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btn_delay"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/btn_secondary_dark"
+                            android:text="@string/action_speed_test"
+                            android:textColor="@color/skylark_text" />
+
+                        <Button
+                            android:id="@+id/btn_sort"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/btn_secondary_dark"
+                            android:text="@string/action_sort_by_delay"
+                            android:textColor="@color/skylark_text" />
+                    </LinearLayout>
+
+                    <ListView
+                        android:id="@+id/lv_nodes"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="8dp"
+                        android:layout_weight="1"
+                        android:divider="@null"
+                        android:dividerHeight="0dp" />
+
+                    <TextView
+                        android:id="@+id/tv_nodes_empty"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:padding="24dp"
+                        android:text="@string/subs_empty_hint"
+                        android:textColor="@color/skylark_text_secondary"
+                        android:textSize="14sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- ============ 规则页（可滚动：模式卡片 + 自建规则 + 规则集订阅） ============ -->
+                <ScrollView
+                    android:id="@+id/ll_rules_view"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingBottom="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:background="@drawable/skylark_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/skylark_rules_title"
+                            android:textColor="@color/skylark_text_secondary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tv_rules_mode"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textColor="@color/skylark_text"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_rules_desc"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textColor="@color/skylark_text_secondary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tv_rules_adblock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:textColor="@color/skylark_text_secondary"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/btn_rules_manage"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/btn_primary"
+                            android:text="@string/skylark_rules_manage"
+                            android:textColor="@color/white" />
+                    </LinearLayout>
+
+                    <!-- 自建规则：列表 + 添加表单 + 导入/导出 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/skylark_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/skylark_rules_custom_title"
+                                android:textColor="@color/skylark_text_secondary"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/tv_user_rules_count"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="@color/skylark_text_muted"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/ll_user_rules"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="vertical" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <Spinner
+                                android:id="@+id/sp_rule_type"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:background="@drawable/input_dark"
+                                android:padding="8dp" />
+
+                            <Spinner
+                                android:id="@+id/sp_rule_target"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/input_dark"
+                                android:padding="8dp" />
+                        </LinearLayout>
+
+                        <EditText
+                            android:id="@+id/et_rule_value"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/input_dark"
+                            android:hint="匹配值"
+                            android:padding="10dp"
+                            android:singleLine="true"
+                            android:textColor="@color/skylark_text"
+                            android:textColorHint="@color/skylark_text_muted"
+                            android:textSize="14sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btn_rule_add"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/btn_primary"
+                                android:text="@string/skylark_rules_add"
+                                android:textColor="@color/white" />
+
+                            <Button
+                                android:id="@+id/btn_rules_import"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/btn_secondary_dark"
+                                android:text="@string/skylark_rules_import"
+                                android:textColor="@color/skylark_text" />
+
+                            <Button
+                                android:id="@+id/btn_rules_export"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/btn_secondary_dark"
+                                android:text="@string/skylark_rules_export"
+                                android:textColor="@color/skylark_text" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- 规则集订阅：已订阅列表 + 按 URL 添加 + 常用订阅 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/skylark_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/skylark_rules_sets_title"
+                                android:textColor="@color/skylark_text_secondary"
+                                android:textSize="13sp" />
+
+                            <TextView
+                                android:id="@+id/tv_rule_sets_count"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="@color/skylark_text_muted"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/ll_rule_sets"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:orientation="vertical" />
+
+                        <EditText
+                            android:id="@+id/et_ruleset_url"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="@drawable/input_dark"
+                            android:hint="规则列表地址（https）"
+                            android:inputType="textUri"
+                            android:padding="10dp"
+                            android:singleLine="true"
+                            android:textColor="@color/skylark_text"
+                            android:textColorHint="@color/skylark_text_muted"
+                            android:textSize="14sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <Spinner
+                                android:id="@+id/sp_ruleset_target"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:background="@drawable/input_dark"
+                                android:padding="8dp" />
+
+                            <Button
+                                android:id="@+id/btn_ruleset_add"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/btn_primary"
+                                android:text="@string/skylark_ruleset_add"
+                                android:textColor="@color/white" />
+
+                            <Button
+                                android:id="@+id/btn_ruleset_presets"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/btn_secondary_dark"
+                                android:text="@string/skylark_ruleset_presets"
+                                android:textColor="@color/skylark_text" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    </LinearLayout>
+                </ScrollView>
+            </FrameLayout>
         </LinearLayout>
 
-        <ListView
-            android:id="@+id/lv_nodes"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginTop="6dp"
-            android:layout_weight="1"
-            android:divider="@null"
-            android:dividerHeight="0dp" />
-
-        <!-- 空状态：没订阅时显示，不再是一片空白 -->
-        <TextView
-            android:id="@+id/tv_nodes_empty"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:padding="24dp"
-            android:text="@string/subs_empty_hint"
-            android:textColor="@color/text_secondary"
-            android:textSize="14sp"
-            android:visibility="gone" />
-
-        <!-- 今日流量卡片：今日上行/下行 + 实时速度；点开看每个节点今天各用了多少 -->
+        <!-- 底部导航：首页 / 节点 / 规则 / 设置 -->
         <LinearLayout
-            android:id="@+id/ll_traffic_card"
-            android:tag="glass_card"
+            android:id="@+id/ll_bottom_nav"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/card_fresh"
-            android:clickable="true"
-            android:elevation="2dp"
-            android:focusable="true"
-            android:foreground="?android:attr/selectableItemBackground"
-            android:orientation="vertical"
-            android:padding="12dp">
+            android:background="@color/skylark_bg"
+            android:orientation="vertical">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/skylark_divider" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingBottom="10dp"
+                android:paddingTop="8dp">
 
-                <TextView
+                <LinearLayout
+                    android:id="@+id/nav_home"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/traffic_today"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="14sp" />
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tv_traffic_today"
-                    android:layout_width="wrap_content"
+                    <ImageView
+                        android:id="@+id/iv_nav_home"
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:background="@drawable/skylark_nav_pill"
+                        android:contentDescription="首页"
+                        android:padding="6dp"
+                        android:src="@drawable/ic_nav_home" />
+
+                    <TextView
+                        android:id="@+id/tv_nav_home"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/skylark_nav_home"
+                        android:textColor="@color/skylark_text"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/nav_nodes"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="@string/traffic_today_zero"
-                    android:textColor="@color/ink"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:layout_weight="1"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/iv_nav_nodes"
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:contentDescription="节点"
+                        android:padding="6dp"
+                        android:src="@drawable/ic_nav_servers" />
+
+                    <TextView
+                        android:id="@+id/tv_nav_nodes"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/skylark_nav_nodes"
+                        android:textColor="@color/skylark_text_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/nav_rules"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/iv_nav_rules"
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:contentDescription="规则"
+                        android:padding="6dp"
+                        android:src="@drawable/ic_nav_rules" />
+
+                    <TextView
+                        android:id="@+id/tv_nav_rules"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/skylark_nav_rules"
+                        android:textColor="@color/skylark_text_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/nav_settings"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical">
+
+                    <ImageView
+                        android:id="@+id/iv_nav_settings"
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:contentDescription="设置"
+                        android:padding="6dp"
+                        android:src="@drawable/ic_nav_settings" />
+
+                    <TextView
+                        android:id="@+id/tv_nav_settings"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/skylark_nav_settings"
+                        android:textColor="@color/skylark_text_muted"
+                        android:textSize="11sp" />
+                </LinearLayout>
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/tv_traffic_speed"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/traffic_live_zero"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/traffic_per_node_hint"
-                android:textColor="@color/text_muted"
-                android:textSize="11sp" />
         </LinearLayout>
-
     </LinearLayout>
 
     <!-- 订阅下拉菜单：遮罩（点外面收回） -->
@@ -356,10 +1025,9 @@
 
         <LinearLayout
             android:id="@+id/ll_sub_menu_card"
-            android:tag="glass_menu"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/menu_card"
+            android:background="@drawable/skylark_card"
             android:elevation="12dp"
             android:orientation="vertical"
             android:paddingBottom="8dp">
@@ -367,20 +1035,20 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
                 android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="8dp"
                 android:paddingLeft="16dp"
-                android:paddingTop="12dp"
                 android:paddingRight="8dp"
-                android:paddingBottom="8dp">
+                android:paddingTop="12dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/label_sub"
+                    android:textColor="@color/skylark_text"
                     android:textSize="16sp"
-                    android:textStyle="bold"
-                    android:textColor="@color/ink" />
+                    android:textStyle="bold" />
 
                 <View
                     android:layout_width="0dp"
@@ -392,7 +1060,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/subs_count_zero"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="@color/skylark_text_secondary"
                     android:textSize="13sp" />
 
                 <TextView
@@ -402,7 +1070,7 @@
                     android:layout_marginStart="12dp"
                     android:padding="4dp"
                     android:text="×"
-                    android:textColor="@color/text_muted"
+                    android:textColor="@color/skylark_text_muted"
                     android:textSize="20sp" />
             </LinearLayout>
 
@@ -417,11 +1085,11 @@
                 android:id="@+id/btn_sub_add_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="16dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginRight="16dp"
                 android:layout_marginBottom="6dp"
-                android:background="@drawable/dashed_add"
+                android:layout_marginLeft="16dp"
+                android:layout_marginRight="16dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/dashed_add_dark"
                 android:gravity="center"
                 android:orientation="horizontal"
                 android:padding="11dp">
@@ -430,7 +1098,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/action_add_sub"
-                    android:textColor="@color/brand_blue_text"
+                    android:textColor="@color/skylark_blue_light"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -439,7 +1107,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:text="@string/action_paste_or_scan"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="@color/skylark_text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -448,16 +1116,16 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginLeft="16dp"
-                android:layout_marginTop="6dp"
                 android:layout_marginRight="16dp"
-                android:background="@color/divider_light" />
+                android:layout_marginTop="6dp"
+                android:background="@color/skylark_divider" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:orientation="horizontal"
                 android:gravity="center_vertical"
+                android:orientation="horizontal"
                 android:paddingLeft="16dp"
                 android:paddingRight="16dp">
 
@@ -465,7 +1133,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/action_auto_update"
-                    android:textColor="@color/text_secondary"
+                    android:textColor="@color/skylark_text_secondary"
                     android:textSize="13sp" />
 
                 <Spinner
@@ -474,7 +1142,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:background="@drawable/input_bg"
+                    android:background="@drawable/input_dark"
                     android:padding="8dp" />
 
                 <CheckBox
@@ -483,6 +1151,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:text="@string/action_update_on_start"
+                    android:textColor="@color/skylark_text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>

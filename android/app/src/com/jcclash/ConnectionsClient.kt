@@ -180,10 +180,18 @@ class ConnectionsClient {
     companion object {
         // ---- 快照解析（纯函数） ----
 
-        /** 解析一次 /connections 快照 JSON，返回不带速度的连接列表。 */
+        /**
+         * 解析一次 /connections 快照 JSON，返回不带速度的连接列表。
+         * chainsOut 非空时，顺手把每条连接的完整 chains（出口链）
+         * 也填进去——MihomoCore.connections() 原来为此又把整份 JSON
+         * 解析第二遍，连接多时白白翻倍；现在一次解析全拿到。
+         */
         @JvmStatic
         @Throws(Exception::class)
-        fun parseSnapshot(json: String): List<Conn> {
+        fun parseSnapshot(
+            json: String,
+            chainsOut: MutableMap<String, List<String>>? = null
+        ): List<Conn> {
             val out = ArrayList<Conn>()
             val root = Json.obj(Json.parse(json)) ?: return out
             val conns = Json.arr(root["connections"]) ?: return out
@@ -206,6 +214,10 @@ class ConnectionsClient {
                     if (last is String) node = last
                 }
                 if (node.isEmpty()) node = "—"
+                if (chainsOut != null) {
+                    val id = Json.str(c, "id", "")
+                    chainsOut[id] = chains?.mapNotNull { it as? String } ?: emptyList()
+                }
                 val upload = Json.num(c, "upload", 0)
                 val download = Json.num(c, "download", 0)
                 val startMs = parseStartMs(Json.str(c, "start", ""))

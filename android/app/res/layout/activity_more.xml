@@ -51,7 +51,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -241,7 +241,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -331,7 +331,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -390,7 +390,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -517,7 +517,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -595,7 +595,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -687,7 +687,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -736,7 +736,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -876,7 +876,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1017,7 +1017,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1055,6 +1055,91 @@
                 android:text="@string/autostart_detail"
                 android:textColor="@color/text_muted"
                 android:textSize="12sp" />
+
+            <!-- 切网自动重连（v2.6.0）：切 Wi-Fi/5G 时自动重建隧道 -->
+            <CheckBox
+                android:id="@+id/cb_auto_reconnect"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/auto_reconnect_note" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/auto_reconnect_detail"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
+
+            <!-- 保活引导（v2.6.0）：三件事都得用户自己在系统设置里点，App 只带路 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/keepalive_guide_title"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/keepalive_guide_note"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btn_keepalive_autostart"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/btn_keepalive_autostart"
+                android:textColor="@color/ink" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/keepalive_autostart_note"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btn_keepalive_vpn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/btn_keepalive_vpn"
+                android:textColor="@color/ink" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/keepalive_vpn_note"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btn_keepalive_battery"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/btn_keepalive_battery"
+                android:textColor="@color/ink" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/keepalive_battery_note"
+                android:textColor="@color/text_muted"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -1064,7 +1149,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1148,7 +1233,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1198,7 +1283,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1256,7 +1341,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1305,7 +1390,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1391,7 +1476,7 @@
             android:background="@drawable/card_fresh"
             android:tag="glass_card"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1443,7 +1528,7 @@
                 android:textColor="@color/ink" />
         </LinearLayout>
 
-        <!-- v2.3.4 新功能入口 -->
+        <!-- 更多页再分组：报告与统计 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -1451,12 +1536,12 @@
             android:background="@drawable/menu_card"
             android:tag="glass_menu"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="16dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/section_new_v234"
+                android:text="@string/more_group_reports"
                 android:textColor="@color/ink"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -1480,112 +1565,12 @@
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_v234_diag"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/action_export_diag"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_v234_dns"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_custom_dns"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_v234_groups"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_proxy_groups"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_v234_speedtest"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_auto_speedtest"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_v234_skin"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_skin"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_v234_glass"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_liquid_glass"
-                android:textColor="@color/ink" />
-        </LinearLayout>
-
-        <!-- v2.3.4 追加新功能入口 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/menu_card"
-            android:tag="glass_menu"
-            android:orientation="vertical"
-            android:padding="12dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/section_new_v234_plus"
-                android:textColor="@color/ink"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btn_plus_mcp"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_mcp"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_subqr"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_sub_qr"
-                android:textColor="@color/ink" />
-
-            <Button
                 android:id="@+id/btn_plus_bandwidth"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
                 android:text="@string/section_bandwidth_test"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_perproxy"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_per_proxy_dns"
                 android:textColor="@color/ink" />
 
             <Button
@@ -1598,66 +1583,58 @@
                 android:textColor="@color/ink" />
 
             <Button
+                android:id="@+id/btn_plus_apptraffic"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_per_app_traffic"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_plus_mem"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_mem_live"
+                android:textColor="@color/ink" />
+
+        </LinearLayout>
+        <!-- 更多页再分组：诊断与网络 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/menu_card"
+            android:tag="glass_menu"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/more_group_diag"
+                android:textColor="@color/ink"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_v234_diag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/action_export_diag"
+                android:textColor="@color/ink" />
+
+            <Button
                 android:id="@+id/btn_plus_leak"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
                 android:text="@string/section_leak_check"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_preset"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_scene_presets"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_chain"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_proxy_chain"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_ssid"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_ssid_auto"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_subdiff"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_sub_diff"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_notes"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_node_notes"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_game"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_game_rules"
                 android:textColor="@color/ink" />
 
             <Button
@@ -1679,93 +1656,112 @@
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_proxymode"
+                android:id="@+id/btn_v234_dns"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/section_tun_mode"
+                android:text="@string/section_custom_dns"
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_lansync"
+                android:id="@+id/btn_plus_perproxy"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/section_lan_sync"
+                android:text="@string/section_per_proxy_dns"
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_rulesrc"
+                android:id="@+id/btn_tun_mtu"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/section_rule_sources"
+                android:text="@string/btn_tun_mtu"
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_ruleupdate"
+                android:id="@+id/btn_ipv6_mode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/action_check_rule_update"
+                android:text="@string/btn_ipv6_mode"
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_timeslots"
+                android:id="@+id/btn_health_check"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/section_slot_nodes"
+                android:text="@string/btn_health_check"
+                android:textColor="@color/ink" />
+
+        </LinearLayout>
+        <!-- 更多页再分组：节点与订阅 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/menu_card"
+            android:tag="glass_menu"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/more_group_nodes"
+                android:textColor="@color/ink"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_v234_groups"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_proxy_groups"
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_websync"
+                android:id="@+id/btn_plus_subqr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/section_webdav"
+                android:text="@string/section_sub_qr"
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_apptraffic"
+                android:id="@+id/btn_plus_subdiff"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/section_per_app_traffic"
+                android:text="@string/section_sub_diff"
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_subrewrite"
+                android:id="@+id/btn_plus_notes"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/section_sub_merge"
+                android:text="@string/section_node_notes"
                 android:textColor="@color/ink" />
 
             <Button
-                android:id="@+id/btn_plus_mem"
+                android:id="@+id/btn_plus_chain"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:background="@drawable/btn_secondary"
-                android:text="@string/section_mem_live"
-                android:textColor="@color/ink" />
-
-            <Button
-                android:id="@+id/btn_plus_bento"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/btn_secondary"
-                android:text="@string/section_bento_home"
+                android:text="@string/section_proxy_chain"
                 android:textColor="@color/ink" />
 
             <Button
@@ -1785,8 +1781,145 @@
                 android:background="@drawable/btn_secondary"
                 android:text="@string/globe_pick_node"
                 android:textColor="@color/ink" />
-        </LinearLayout>
 
+        </LinearLayout>
+        <!-- 更多页再分组：自动化 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/menu_card"
+            android:tag="glass_menu"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/more_group_auto"
+                android:textColor="@color/ink"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_v234_speedtest"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_auto_speedtest"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_plus_ssid"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_ssid_auto"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_plus_timeslots"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_slot_nodes"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_plus_preset"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_scene_presets"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_plus_game"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_game_rules"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_plus_ruleupdate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/action_check_rule_update"
+                android:textColor="@color/ink" />
+
+        </LinearLayout>
+        <!-- 更多页再分组：外观与工具 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/menu_card"
+            android:tag="glass_menu"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/more_group_tools"
+                android:textColor="@color/ink"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_v234_skin"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_skin"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_v234_glass"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_liquid_glass"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_plus_bento"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_bento_home"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_plus_proxymode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/section_tun_mode"
+                android:textColor="@color/ink" />
+
+            <Button
+                android:id="@+id/btn_advanced_tools"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/more_advanced_tools"
+                android:textColor="@color/ink" />
+
+        </LinearLayout>
         <!-- 版本号：只显示版本号；连点 5 下弹出隐藏开关 -->
         <TextView
             android:id="@+id/tv_app_version"

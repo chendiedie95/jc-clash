@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.3.8"
+	appVersion      = "2.6.0"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -67,6 +67,11 @@ type SubEntry struct {
 	NodeCount     int    `json:"node_count"`
 	LastUpdatedAt int64  `json:"last_updated_at"`
 	UserInfo      string `json:"userinfo"`
+	// v2.4.1-cf-test：浏览器导入的订阅——服务器要过 Cloudflare 人机验证，
+	// 纯 HTTP 拉不到；cookie 存在 WebView2 自己的 profile 里，App 不存、不读。
+	BrowserImport bool `json:"browser_import,omitempty"`
+	// NeedsReverify：上次纯 HTTP 拉取撞上 403，cookie 可能失效，需重新验证。
+	NeedsReverify bool `json:"needs_reverify,omitempty"`
 }
 
 // CustomRule 自定义分流：程序（PROCESS-NAME）或网站（DOMAIN-SUFFIX）走直连/代理/拦截
@@ -91,7 +96,10 @@ type AppState struct {
 	TunEnabled      bool         `json:"tun_enabled"`
 	Subscriptions   []SubEntry   `json:"subscriptions"`
 	Aggregated      bool         `json:"aggregated"`
-	CustomRules     []CustomRule `json:"custom_rules"`
+	CustomRules     []CustomRule `json:"custom_rules"` // 旧版自定义分流（加载时迁移成 RuleItems，见 migrateLegacyRulesLocked）
+	// v2.3.8：结构化规则（小火箭式）与规则集订阅
+	RuleItems []RuleItem  `json:"rule_items"`
+	RuleSets  []RuleSetSub `json:"rule_sets"`
 	KillSwitch      bool         `json:"kill_switch"`
 	// v2.1：流量提醒（配额默认 100GB、阈值默认 80%、默认开）
 	TrafficQuotaGB  int  `json:"traffic_quota_gb"`
@@ -515,6 +523,8 @@ func main() {
 	mux.HandleFunc("/api/killswitch", apiKillSwitch)
 	mux.HandleFunc("/api/usage-stats", apiUsageStats)
 	mux.HandleFunc("/api/custom-rules", apiCustomRules)
+	mux.HandleFunc("/api/rules", apiRules)       // v2.3.8：结构化规则
+	mux.HandleFunc("/api/rule-sets", apiRuleSets) // v2.3.8：规则集订阅
 	mux.HandleFunc("/api/subscriptions", apiSubscriptions)
 	mux.HandleFunc("/api/netlog", apiNetLog)
 	mux.HandleFunc("/api/connections", apiConnections)
@@ -524,6 +534,10 @@ func main() {
 	mux.HandleFunc("/api/app-update", apiAppUpdate)
 	mux.HandleFunc("/api/app-update/progress", apiAppUpdateProgress)
 	mux.HandleFunc("/api/qr-import", apiQRImport)
+	mux.HandleFunc("/api/cf-import/start", apiCFImportStart)
+	mux.HandleFunc("/api/cf-import/text", apiCFImportText)
+	mux.HandleFunc("/api/cf-import/cancel", apiCFImportCancel)
+	mux.HandleFunc("/api/cf-import/status", apiCFImportStatus)
 	mux.HandleFunc("/api/stability", apiStability)
 	mux.HandleFunc("/api/node-traffic", apiNodeTraffic)
 	mux.HandleFunc("/api/traffic/days", apiTrafficDays)
@@ -560,10 +574,12 @@ func main() {
 
 	addr := fmt.Sprintf("127.0.0.1:%d", app.uiPort)
 	logger.Printf("界面地址 http://%s", addr)
-	if !elevatedTun {
+	// Wails 版不打开浏览器（界面在原生窗口里）；非 Wails 版保持老行为
+	if !elevatedTun && !wailsMode {
 		go openBrowser("http://" + addr)
 	}
-	// 界面服务放后台跑，主线程交给系统托盘（Windows）；Linux 下没有托盘，直接等着。
+	// 界面服务放后台跑（快捷动作转发、跳转列表、看门狗还靠它；Wails 窗口
+	// 的界面不走这里，走 AssetServer + 同一个 mux）。
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		logger.Fatalf("界面服务启动失败: %v", err)
@@ -579,11 +595,9 @@ func main() {
 	}
 	// 2.6：匿名使用统计每天一次（开关默认关闭；后台跑，不阻塞启动）。
 	go app.maybeReportUsageStats("", 0, nil)
-	if runtime.GOOS == "windows" {
-		startTray()
-	} else {
-		select {}
-	}
+	// Wails 版：原生窗口 + 托盘都在 runDesktop 里（Windows 上 Wails 占主线程，
+	// 托盘放 goroutine；非 Windows 保持老行为：没有托盘，直接等着）。
+	runDesktop(mux)
 }
 
 func dataDir() string {
@@ -630,6 +644,13 @@ func (a *App) loadState() {
 	// v2.3.1 迁移：老版本没有 ManualNode，手动选的节点就是当时选中的节点
 	if a.state.ManualNode == "" {
 		a.state.ManualNode = a.state.SelectedNode
+	}
+	// v2.3.8 迁移：旧 CustomRules（app/site）→ 结构化 RuleItems，老数据不丢
+	a.mu.Lock()
+	migrated := a.migrateLegacyRulesLocked()
+	a.mu.Unlock()
+	if migrated {
+		a.saveState()
 	}
 }
 
@@ -819,12 +840,20 @@ func fetchSubscription(rawURL string) ([]interface{}, []string, string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		// 403：浏览器导入的订阅撞上验证拦截（cookie 失效）时，记一笔
+		// “需重新验证”，界面给一键回浏览器验证的入口；同时把错误说清，
+		// 别只报一个光秃秃的 HTTP 403。
+		if resp.StatusCode == 403 && noteCFBlocked(rawURL) {
+			return nil, nil, "", fmt.Errorf("订阅地址返回 HTTP 403（Cloudflare 验证拦截，请用浏览器重新验证）")
+		}
 		return nil, nil, "", fmt.Errorf("订阅地址返回 HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
 	if err != nil {
 		return nil, nil, "", err
 	}
+	// 拉到了就清掉“需重新验证”（之前 403 记的）。
+	clearCFBlocked(rawURL)
 	// subscription-userinfo 头：剩余流量/到期日（服务器不给就是空串，下拉菜单不显示那段）
 	userInfo := resp.Header.Get("subscription-userinfo")
 	proxies, names, err := parseSubscriptionBytes(body)
@@ -1758,10 +1787,51 @@ func (a *App) writeCoreConfig(proxies []interface{}, names []string) error {
 		}
 		appRules = append(appRules, appRouteRule(rt))
 	}
-	// 用户自定义分流放最前面，优先于内置规则（PROCESS-NAME 只在 Windows 上生效）
+	// 用户自定义分流（v2.3.8 结构化规则）：放分应用与按网站选节点之后、
+	// 内置规则之前；按用户排的顺序写，坏规则/关掉的跳过，不拦住核心。
+	// （PROCESS-NAME 只在 Windows 上生效）
 	var customRules []string
-	for _, cr := range a.state.CustomRules {
-		customRules = append(customRules, customRuleLine(cr))
+	{
+		known := map[string]bool{}
+		for _, n := range names {
+			known[n] = true
+		}
+		known[groupName] = true
+		known[autoGroupName] = true
+		known[globalGroupName] = true
+		for _, g := range a.state.ProxyGroups {
+			known[g.Name] = true
+		}
+		ruleSetNames := map[string]bool{}
+		for _, s := range a.state.RuleSets {
+			ruleSetNames[s.Name] = true
+		}
+		items := a.state.RuleItems
+		if len(items) == 0 {
+			items = migrateCustomRules(a.state.CustomRules)
+		}
+		// 引用了还没下载好的规则集、或地理库缺失时引用 GEOSITE/GEOIP：
+		// 写进去会让 mihomo -t 校验失败、整个配置退回只有 MATCH 的保底，
+		// 反而把其他好规则也拖垮——先跳过，等下载好/库就绪再进配置。
+		var readyItems []RuleItem
+		for _, it := range items {
+			if it.Type == ruleTypeRuleSet && !a.ruleSetFileReady(it.Value) {
+				logger.Printf("规则集 %q 还没下载好，跳过它的 RULE-SET 规则", it.Value)
+				continue
+			}
+			if a.geoFallback && (it.Type == ruleTypeGEOSITE || it.Type == ruleTypeGEOIP) {
+				logger.Printf("分流数据库不可用，跳过 %s 规则 %q", it.Type, it.Value)
+				continue
+			}
+			// lite 版不下 geosite.dat，GEOSITE 规则写进去校验必失败，同样跳过
+			//（GEOIP 在 lite 下可用，不拦）
+			if a.state.GeoLite && it.Type == ruleTypeGEOSITE {
+				logger.Printf("lite 版不用 GEOSITE，跳过 GEOSITE 规则 %q", it.Value)
+				continue
+			}
+			readyItems = append(readyItems, it)
+		}
+		customRules = ruleItemsToLines(readyItems, known, ruleSetNames)
 	}
 	// v2.3.5（A② 按网站选节点）：放分应用规则之后、自定义规则之前
 	var siteRules []string
@@ -1884,6 +1954,14 @@ func (a *App) writeCoreConfig(proxies []interface{}, names []string) error {
 		"proxy-groups": proxyGroups,
 		"rules":        rules,
 	}
+	// v2.3.8：规则集订阅（rule-providers）——只在懒人规则下写，已下载好
+	// 缓存文件的订阅才进；RULE-SET 规则行在 customRules 里引用它们。
+	// 全局/直连模式下核心忽略规则，provider 也不写，免得启动时多一次拉取。
+	if normalizeMode(mode) == modeRule {
+		if providers := a.ruleProvidersConfig(); len(providers) > 0 {
+			cfg["rule-providers"] = providers
+		}
+	}
 	out, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
@@ -1933,6 +2011,26 @@ func (a *App) applySubscription(rawURL string) error {
 	if err != nil {
 		return err
 	}
+	return a.applyParsedSubscription(rawURL, proxies, names, userInfo, false)
+}
+
+// applySubscriptionBytes 不走 HTTP，直接用给定的正文（浏览器导入的页面正文）
+// 解析并写入核心配置。browser=true 时把这条订阅记成“浏览器导入”。
+func (a *App) applySubscriptionBytes(rawURL string, body []byte) error {
+	if rawURL == scannedSubURL {
+		return fmt.Errorf("扫码订阅不能走浏览器导入")
+	}
+	proxies, names, err := parseSubscriptionBytes(body)
+	if err != nil {
+		return err
+	}
+	// 浏览器拿到的正文没有 subscription-userinfo 头，流量信息留空。
+	return a.applyParsedSubscription(rawURL, proxies, names, "", true)
+}
+
+// applyParsedSubscription 把已解析好的节点写入核心配置并更新状态。
+// browser=true 表示这条订阅是浏览器导入的（服务器要过人机验证）。
+func (a *App) applyParsedSubscription(rawURL string, proxies []interface{}, names []string, userInfo string, browser bool) error {
 	// 0 节点防御：解析器本应先报错，但空节点绝不能走到下面的 names[0]。
 	if len(names) == 0 {
 		return fmt.Errorf("这个订阅里没有可用的节点")
@@ -1959,6 +2057,9 @@ func (a *App) applySubscription(rawURL string) error {
 	a.state.SubscriptionURL = rawURL
 	a.state.Aggregated = false
 	a.upsertSubscription(rawURL)
+	if browser {
+		a.markSubBrowserLocked(rawURL)
+	}
 	a.recordSubMetaLocked(rawURL, len(names), userInfo)
 	a.state.LastUpdatedAt = time.Now().Unix()
 	a.state.SelectedNode = sel
@@ -1966,6 +2067,18 @@ func (a *App) applySubscription(rawURL string) error {
 	a.saveState()
 	logger.Printf("订阅已导入：%d 个节点", len(names))
 	return nil
+}
+
+// markSubBrowserLocked 把一条已入库的订阅记成“浏览器导入”，并清掉
+// “需重新验证”。调用方需持有 a.mu。
+func (a *App) markSubBrowserLocked(rawURL string) {
+	for i := range a.state.Subscriptions {
+		if a.state.Subscriptions[i].URL == rawURL {
+			a.state.Subscriptions[i].BrowserImport = true
+			a.state.Subscriptions[i].NeedsReverify = false
+			return
+		}
+	}
 }
 
 // recordSubMetaLocked 记一条订阅的下拉菜单展示信息（节点数、上次更新、流量头）。
@@ -2359,12 +2472,21 @@ func writeJSON(w http.ResponseWriter, v interface{}) {
 func apiStatus(w http.ResponseWriter, r *http.Request) {
 	app.mu.Lock()
 	defer app.mu.Unlock()
+	// 当前节点直接读本机状态：每次切节点（手动、自动切备、订阅导入）
+	// 都会同步更新 state.SelectedNode，与核心 PROXY 组的选择一致；
+	// 原来每秒调一次 ctlProxiesLocked() 拉全量 /proxies 再只取 now，
+	// 白白多一次控制器往返 + 整份 JSON 解析。SelectedNode 为空时
+	// （如核心被外部改过）再回落到控制器现查。未运行时 now 保持 ""，
+	// 界面显示 "—"，与原来一致。
 	now := ""
 	if app.running {
-		// 注意：这里已持 app.mu，必须调 ctlProxiesLocked（不重拿锁）；
-		// 调 ctlProxies() 会经 currentCore() 再拿一次 mu 而死锁。
-		if _, n, err := app.ctlProxiesLocked(); err == nil {
-			now = n
+		now = app.state.SelectedNode
+		if now == "" {
+			// 注意：这里已持 app.mu，必须调 ctlProxiesLocked（不重拿锁）；
+			// 调 ctlProxies() 会经 currentCore() 再拿一次 mu 而死锁。
+			if _, n, err := app.ctlProxiesLocked(); err == nil {
+				now = n
+			}
 		}
 	}
 	tUp, tDown := app.todayTraffic()
@@ -3178,7 +3300,7 @@ func apiTun(w http.ResponseWriter, r *http.Request) {
 			app.state.TunEnabled = false
 			app.mu.Unlock()
 			app.saveState()
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "没有拿到管理员权限（" + err.Error() + "）：也可以先退出，再右键 JCClash.exe 选择“以管理员身份运行”，然后再开启 TUN。"})
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "没有拿到管理员权限（" + err.Error() + "）：也可以先退出，再右键 JCGO.exe 选择“以管理员身份运行”，然后再开启 TUN。"})
 			return
 		}
 		logger.Println("已请求管理员权限，旧进程即将退出，由新进程接管")

@@ -176,7 +176,36 @@ class ConfigGen private constructor() {
         ): String {
             return buildConfigFull(
                 proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
-                siteRules, extraRules, chainOverrides, activeDns
+                siteRules, extraRules, chainOverrides, activeDns,
+                emptyList(), emptyList()
+            )
+        }
+
+        /** v2.5.0：带规则集订阅的 buildConfigWithGroups。 */
+        @JvmStatic
+        fun buildConfigWithGroups(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>,
+            extraGroups: List<ProxyGroups.GroupDef>,
+            dnsSetting: CustomDns.DnsSetting?,
+            siteRules: List<SmartGroups.SiteRule>,
+            extraRules: List<String>,
+            chainOverrides: Map<String, String>,
+            activeDns: CustomDns.DnsSetting?,
+            ruleProviders: List<Map<String, Any?>>,
+            ruleSetRules: List<String>,
+            healthTolerance: Int = 50,
+            healthLazy: Boolean = true,
+            ipv6Mode: Int = 0
+        ): String {
+            return buildConfigFull(
+                proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
+                siteRules, extraRules, chainOverrides, activeDns,
+                ruleProviders, ruleSetRules,
+                healthTolerance, healthLazy, ipv6Mode
             )
         }
 
@@ -210,6 +239,46 @@ class ConfigGen private constructor() {
             chainOverrides: Map<String, String>,
             activeDns: CustomDns.DnsSetting?
         ): String {
+            return buildConfigFull(
+                proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
+                siteRules, extraRules, chainOverrides, activeDns,
+                emptyList(), emptyList()
+            )
+        }
+
+        /**
+         * v2.5.0：带规则集订阅的完整版。
+         * ruleProviders：RuleSetSubs.providerMap 出来的条目（带 "name" 键，
+         * 写配置时 name 当 rule-providers 的 key、不进 value）；
+         * ruleSetRules：RULE-SET,名字,策略 的规则行。
+         * rule 模式下的 rules 顺序：自建规则（extraRules）→ 规则集
+         * （ruleSetRules）→ 网站规则 → 分应用规则 → 懒人规则。
+         * 健康检查与 IPv6（v2.6.0，三个参数都有默认值，老调用方不用改）：
+         * healthTolerance：url-test 组容差（毫秒），默认 50；
+         * healthLazy：url-test 组 lazy，默认 true（组里没活跃流量时不测速，省电）；
+         * ipv6Mode：0=自动（当前行为：核心与 DNS 都不用 IPv6），
+         * 1=禁用 IPv6（同自动，写死），2=偏好 IPv4（核心可用 IPv6，
+         * DNS 只解析 A 记录，连接优先走 IPv4）。
+         */
+        @JvmStatic
+        fun buildConfigFull(
+            proxies: List<Map<String, Any?>>,
+            mode: String,
+            geoReady: Boolean,
+            adBlock: Boolean,
+            perAppRules: List<String>,
+            extraGroups: List<ProxyGroups.GroupDef>,
+            dnsSetting: CustomDns.DnsSetting?,
+            siteRules: List<SmartGroups.SiteRule>,
+            extraRules: List<String>,
+            chainOverrides: Map<String, String>,
+            activeDns: CustomDns.DnsSetting?,
+            ruleProviders: List<Map<String, Any?>>,
+            ruleSetRules: List<String>,
+            healthTolerance: Int = 50,
+            healthLazy: Boolean = true,
+            ipv6Mode: Int = 0
+        ): String {
             val effectiveMode = if (mode == MODE_RULE || mode == MODE_GLOBAL || mode == MODE_DIRECT) {
                 mode
             } else {
@@ -224,7 +293,9 @@ class ConfigGen private constructor() {
             cfg["mode"] = effectiveMode
             // 省内存：日志只记 warning 以上，info 级的逐连接日志不写
             cfg["log-level"] = "warning"
-            cfg["ipv6"] = false
+            // IPv6 策略（v2.6.0）：0=自动、1=禁用都关 IPv6（当前行为）；
+            // 2=偏好 IPv4 才开核心 IPv6，DNS 仍只解析 A 记录。
+            cfg["ipv6"] = ipv6Mode == 2
             cfg["external-controller"] = "127.0.0.1:$CONTROLLER_PORT"
 
             val dns = LinkedHashMap<String, Any?>()
@@ -257,15 +328,41 @@ class ConfigGen private constructor() {
                     effectiveProxies.add(copy)
                 }
             }
-            cfg["proxies"] = ArrayList(effectiveProxies)
+            // v2.4.2：Tailscale 节点补 state-dir（tsnet 状态目录）。
+            // 不填时核心默认用 home 目录下的 tailscale；两个 Tailscale
+            // 节点共用一个 state-dir 会互相顶掉（同一个节点身份），
+            // 所以缺的按顺序补 tailscale、tailscale-2、…；相对路径由
+            // 核心按 home 目录解析，落在 App 私有目录里；用户自己
+            // 写了 state-dir 的不动。注意：这里不改 effectiveProxies
+            // 原列表，只改最终进配置的那份。
+            val tsProxies = ArrayList<Map<String, Any?>>(effectiveProxies.size)
+            var tsCount = 0
+            for (p in effectiveProxies) {
+                if (p["type"]?.toString()?.trim()?.lowercase() != "tailscale") {
+                    tsProxies.add(p)
+                    continue
+                }
+                val sd = p["state-dir"]?.toString()?.trim()
+                if (!sd.isNullOrEmpty()) {
+                    tsProxies.add(p)
+                    continue
+                }
+                tsCount++
+                val copy = LinkedHashMap<String, Any?>(p)
+                copy["state-dir"] = if (tsCount == 1) "tailscale" else "tailscale-$tsCount"
+                tsProxies.add(copy)
+            }
+            cfg["proxies"] = ArrayList(tsProxies)
 
-            // 自动选择：url-test 组，每 5 分钟测一次，容差 50ms
+            // 自动选择：url-test 组，每 5 分钟测一次，容差与 lazy 走设置项
+            //（默认 50ms / lazy 开；lazy 开时组里没活跃流量就不测速，省电）。
             val auto = LinkedHashMap<String, Any?>()
             auto["name"] = AUTO_GROUP_NAME
             auto["type"] = "url-test"
             auto["url"] = DELAY_TEST_URL
             auto["interval"] = 300
-            auto["tolerance"] = 50
+            auto["tolerance"] = healthTolerance
+            auto["lazy"] = healthLazy
             auto["proxies"] = ArrayList(names)
 
             // 手动选节点：成员第一位就是“自动选择”，选它等于交给 url-test
@@ -296,14 +393,29 @@ class ConfigGen private constructor() {
             // rules 内容保持 v2 原样不动。分应用指定节点的规则放最前面。
             // v2.3.4 追加：自建规则（连接记录建的、游戏直连）优先级最高，
             // 其次是按网站选节点的规则，再是分应用规则。
+            // v2.5.0：规则集订阅（RULE-SET）排在自建规则之后、网站规则之前。
             val rules = ArrayList<String>()
             if (effectiveMode == MODE_RULE) {
                 rules.addAll(extraRules)
+                rules.addAll(ruleSetRules)
                 rules.addAll(SmartGroups.siteRulesToConfig(siteRules))
                 rules.addAll(perAppRules)
             }
             rules.addAll(RoutingRules.rulesFor(effectiveMode, geoReady, adBlock))
             cfg["rules"] = ArrayList(rules)
+
+            // v2.5.0：规则集订阅的 rule-providers（启用的才有；name 当 key）。
+            if (ruleProviders.isNotEmpty()) {
+                val providers = LinkedHashMap<String, Any?>()
+                for (p in ruleProviders) {
+                    val name = p["name"]?.toString()?.trim() ?: continue
+                    if (name.isEmpty()) continue
+                    val entry = LinkedHashMap<String, Any?>()
+                    for ((k, v) in p) if (k != "name") entry[k] = v
+                    providers[name] = entry
+                }
+                if (providers.isNotEmpty()) cfg["rule-providers"] = providers
+            }
 
             val opts = DumperOptions()
             opts.defaultFlowStyle = DumperOptions.FlowStyle.BLOCK

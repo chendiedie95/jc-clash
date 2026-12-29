@@ -26,6 +26,15 @@ import java.util.Base64
  * 原样透传进配置（alterId、cipher、network、ws-opts、grpc-opts、
  * tls、servername 这些不校验、直接进配置，核心自己认）。
  *
+ * v2.4.2：加 tailscale（mihomo 自带的 Tailscale 出站；核心
+ * v1.19.36 本来就有，但官方发布的 libmihomo-android AAR 编译时
+ * 带了 no_tailscale，要用就得用咱们自己重编的 AAR）。
+ * Tailscale 节点没有 server / port：它是个组网客户端，靠 auth-key
+ * 向控制面（Tailscale 官方或自建 Headscale）注册；auth-key
+ * 在 mihomo 文档里是可选（不填时核心在日志里打印交互登录链接），
+ * 但手机上没法点那个链接，所以这里要求必须填。control-url /
+ * hostname / ephemeral / exit-node / udp 等字段不校验、直接进配置。
+ *
  * 由 SubParser.java 迁移而来：类名、包名、公开接口不变。
  */
 class SubParser private constructor() {
@@ -52,7 +61,7 @@ class SubParser private constructor() {
         @JvmField
         val SUPPORTED_TYPES: Set<String> = setOf(
             "vless", "vmess", "trojan", "ss", "hysteria2", "tuic", "socks5", "http",
-            "trusttunnel", "anytls"
+            "trusttunnel", "anytls", "tailscale"
         )
 
         /** 解析订阅文本，返回可用节点与跳过记录。 */
@@ -120,6 +129,17 @@ class SubParser private constructor() {
                 proxy["uuid"] = proxy["id"].toString()
             }
             if (!SUPPORTED_TYPES.contains(type)) return "不支持的协议类型：$type"
+            if (type == "tailscale") {
+                // Tailscale 出站没有 server / port：它是个组网客户端，
+                // 靠 auth-key 向控制面注册；hostname / control-url /
+                // ephemeral / exit-node / udp 等字段不校验、直接进配置。
+                if (isEmpty(proxy["auth-key"])) return "缺少 auth-key（Tailscale 登录密钥，在 Tailscale 后台生成）"
+                val controlUrl = proxy["control-url"]?.toString()?.trim()
+                if (!controlUrl.isNullOrEmpty() &&
+                    !controlUrl.startsWith("http://") && !controlUrl.startsWith("https://")
+                ) return "control-url 须以 http:// 或 https:// 开头"
+                return null
+            }
             if (proxy["server"] == null || proxy["server"].toString().isEmpty()) return "缺少服务器地址"
             val port = proxy["port"]
             if (port == null) return "缺少端口"

@@ -24,11 +24,11 @@ class SubUpdateScheduler private constructor() {
 
         /** 下拉框的四档（小时），与界面顺序一致。 */
         @JvmField
-        val INTERVALS_HOURS = intArrayOf(0, 6, 12, 24)
+        val INTERVALS_HOURS = intArrayOf(0, 6, 12, 24, 168)
 
         @JvmField
         val INTERVAL_LABELS = arrayOf(
-            "关闭自动更新", "每 6 小时", "每 12 小时", "每 24 小时"
+            "关闭自动更新", "每 6 小时", "每 12 小时", "每 24 小时", "每 7 天"
         )
 
         /** 按当前设置排一次闹钟；设成关闭就取消。重启后由开机广播重新排。 */
@@ -36,7 +36,8 @@ class SubUpdateScheduler private constructor() {
         fun schedule(ctx: Context) {
             val prefs: SharedPreferences =
                 ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
-            val hours = prefs.getInt("auto_interval_hours", 0)
+            // 默认每天（24 小时）：没设过的用户按每天自动更新订阅。
+            val hours = prefs.getInt("auto_interval_hours", 24)
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager?
             if (am == null) return
             val pi = pendingIntent(ctx)

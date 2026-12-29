@@ -377,23 +377,10 @@ object MihomoCore : Core {
             throw CoreException(CoreException.NOT_RUNNING, "核心没在跑")
         }
         val body = connectionsSnapshotJson()
-        val parsed = ConnectionsClient.parseSnapshot(body)
-        // parseSnapshot 只保留了出口节点（chains 最后一个）；全链从同一份
-        // JSON 里再取一次（CoreConnection.chains 用）。
+        // 一次解析同时拿连接列表与完整 chains（parseSnapshot 的 chainsOut
+        // 参数）；原来这里又把整份 JSON 解析第二遍，只为重建 chains。
         val chainsById = HashMap<String, List<String>>()
-        try {
-            val root = Json.obj(Json.parse(body))
-            val arr = if (root == null) null else Json.arr(root["connections"])
-            if (arr != null) {
-                for (o in arr) {
-                    val c = Json.obj(o) ?: continue
-                    val id = Json.str(c, "id", "")
-                    val chains = Json.arr(c["chains"])
-                    chainsById[id] = chains?.mapNotNull { it as? String } ?: emptyList()
-                }
-            }
-        } catch (ignored: Exception) {
-        }
+        val parsed = ConnectionsClient.parseSnapshot(body, chainsById)
         return parsed.map { c ->
             CoreConnection(
                 id = c.id,

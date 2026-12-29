@@ -24,7 +24,7 @@ import java.net.URL
  * （不弹下载确认），下好验过签才弹横幅让用户点安装；流量下先问。
  * 下载流程：先走 jsDelivr
  * （cdn.jsdelivr.net/gh/chendiedie95/jc-clash-releases@<tag>/…，
- * 国内直连最快），失败回落自己域名 https://jian.loc.cc/jc-clash-release.apk
+ * 国内直连最快），失败回落自己域名 https://jian.loc.cc/JCGO.apk
  * （Cloudflare Pages），再失败回落 GitHub；下 APK 到缓存 → 验签名
  * （新 APK 的签名证书必须与本机已装 App 一致，不一致删掉、拒绝安装；
  * v2.3.6 起验签与版本号校验都在每个下载源内做：任一源下载失败、

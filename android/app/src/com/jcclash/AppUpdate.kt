@@ -7,15 +7,15 @@ import java.util.Locale
  * 应用内自动更新（纯逻辑；联网与安装在 AppUpdateRunner）。
  *
  * 来源：本 App 自己的 GitHub 仓库 chendiedie95/jc-clash 的 release，
- * 每版一个 jc-clash-release.apk。检查不走 GitHub API（未登录 API
+ * 每版一个 JCGO.apk。检查不走 GitHub API（未登录 API
  * 限流 60 次/小时，核心更新已踩过这个坑），改走 /releases/latest
  * 的 302 跳转拿最新 tag，再下该版的 APK。
  *
  * 下载源（v2.3.1 起）：先走 jsDelivr @master
- * https://cdn.jsdelivr.net/gh/chendiedie95/jc-clash-releases@master/jc-clash-release.apk
+ * https://cdn.jsdelivr.net/gh/chendiedie95/jc-clash-releases@master/JCGO.apk
  * （@master 永远是最新提交的包，v2.3 时 @v2.3 标签半天没同步出来、
  * 一直 502/404，@master 反而是通的）；@master 失败再试 jsDelivr @tag，
- * 再回落自己域名 https://jian.loc.cc/jc-clash-release.apk（Cloudflare
+ * 再回落自己域名 https://jian.loc.cc/JCGO.apk（Cloudflare
  * Pages，每次发版同步，和 GitHub release 是同一个文件）；再失败回落
  * GitHub 原地址。@master 和 @tag 是同一个包，验签不变。
  *
@@ -35,17 +35,17 @@ class AppUpdate private constructor() {
         /** 本 App 的 GitHub 仓库。 */
         const val REPO = "chendiedie95/jc-clash"
 
-        /** release 里的 APK 文件名（每版都叫这个名字）。 */
-        const val APK_NAME = "jc-clash-release.apk"
+        /** release 里的 APK 文件名（v2.5.0 起改叫 JCGO.apk）。 */
+        const val APK_NAME = "JCGO.apk"
 
         /** 下载下来的新版 APK 在缓存里的文件名。 */
         const val APK_FILE = "app-update.apk"
 
         /** 当前版本（与 Manifest 的 versionName 一致）。 */
-        const val CURRENT_VERSION = "2.3.8"
+        const val CURRENT_VERSION = "2.6.0"
 
         /** 自己域名的 APK 直链（第二下载源；每次发版同步，和 GitHub 是同一文件）。 */
-        const val OWN_APK_URL = "https://jian.loc.cc/jc-clash-release.apk"
+        const val OWN_APK_URL = "https://jian.loc.cc/JCGO.apk"
 
         /** 自己域名的 host（NetGuard 白名单里也要放行）。 */
         const val OWN_HOST = "jian.loc.cc"

@@ -26,6 +26,8 @@ class ProxyGroups private constructor() {
         val interval: Int = 300,
         /** url-test 容差（毫秒），默认 50。 */
         val tolerance: Int = 50,
+        /** url-test lazy（默认 true）：组里没活跃流量时不测速，省电。 */
+        val lazy: Boolean = true,
         /** load-balance 策略：consistent-hashing / round-robin，默认 consistent-hashing。 */
         val strategy: String = "consistent-hashing"
     )
@@ -77,6 +79,7 @@ class ProxyGroups private constructor() {
                     m["url"] = def.url
                     m["interval"] = def.interval
                     m["tolerance"] = def.tolerance
+                    m["lazy"] = def.lazy
                 }
                 Type.FALLBACK -> {
                     m["url"] = def.url
@@ -98,6 +101,7 @@ class ProxyGroups private constructor() {
             auto["url"] = ConfigGen.DELAY_TEST_URL
             auto["interval"] = 300
             auto["tolerance"] = 50
+            auto["lazy"] = true
             auto["proxies"] = ArrayList(names)
             val selectable = ArrayList<Any?>()
             selectable.add(ConfigGen.AUTO_GROUP_NAME)

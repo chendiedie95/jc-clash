@@ -21,6 +21,7 @@ PURE_BASES="
   app/src/com/jcclash/GeoData
   app/src/com/jcclash/DelayTester
   app/src/com/jcclash/SubFetcher
+  app/src/com/jcclash/BrowserSubImport
   app/src/com/jcclash/RegionUtil
   app/src/com/jcclash/TrafficStats
   app/src/com/jcclash/ExitInfo
@@ -68,6 +69,8 @@ PURE_BASES="
   app/src/com/jcclash/McpServer
   app/src/com/jcclash/SmartGroups
   app/src/com/jcclash/ConnRuleBuilder
+  app/src/com/jcclash/UserRules
+  app/src/com/jcclash/RuleSetSubs
   app/src/com/jcclash/SubQr
   app/src/com/jcclash/BandwidthTest
   app/src/com/jcclash/TrafficThreshold
@@ -131,12 +134,14 @@ PURE_BASES="
   test/AppUpdateTest
   test/CoreUpdateTest
   test/SubFetcherAuthTest
+  test/BrowserSubImportTest
   test/FriendEventsTest
   test/HiddenFriendAlertTest
   test/DelayMethodsTest
   test/ProtocolFilterTest
   test/SubDisplayTest
   test/RoutingRulesTest
+  test/RulesFeatureTest
   test/ProxyLifecycleTest
   test/ToggleSoundTest
   test/AutoFailoverTest
@@ -204,6 +209,9 @@ echo "== run SubFetcherAuthTest =="
 # 连 127.0.0.1（IPv4 映射地址），会被沙箱网络层拐到 IPv6 出口代理
 # 上，握手永远等不到响应；强制 IPv4 后回环直连才通。
 java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.SubFetcherAuthTest
+echo "== run BrowserSubImportTest =="
+# 浏览器导入订阅（过 Cloudflare 验证）：mock 服务器回环真连也要强制 IPv4。
+java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.BrowserSubImportTest
 echo "== run FriendEventsTest =="
 java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.FriendEventsTest
 echo "== run HiddenFriendAlertTest =="
@@ -216,6 +224,9 @@ echo "== run SubDisplayTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.SubDisplayTest
 echo "== run RoutingRulesTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.RoutingRulesTest
+echo "== run RulesFeatureTest =="
+# v2.5.0：小火箭式自建规则 + 规则集订阅（校验/迁移/顺序/导入导出/规则集解析）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.RulesFeatureTest
 echo "== run ProxyLifecycleTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.ProxyLifecycleTest
 echo "== run ToggleSoundTest =="

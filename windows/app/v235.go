@@ -324,14 +324,15 @@ func apiConnRule(w http.ResponseWriter, r *http.Request) {
 		act = "DIRECT"
 	}
 	app.mu.Lock()
-	for _, cr := range app.state.CustomRules {
-		if cr.Kind == "site" && strings.EqualFold(cr.Value, dom) {
+	app.migrateLegacyRulesLocked()
+	for _, it := range app.state.RuleItems {
+		if it.Type == ruleTypeDomainSuffix && strings.EqualFold(it.Value, dom) {
 			app.mu.Unlock()
 			writeJSON(w, map[string]interface{}{"ok": false, "error": "域名 " + dom + " 已经有规则了"})
 			return
 		}
 	}
-	app.state.CustomRules = append(app.state.CustomRules, CustomRule{Kind: "site", Value: dom, Action: act})
+	app.state.RuleItems = append(app.state.RuleItems, RuleItem{Type: ruleTypeDomainSuffix, Value: dom, Action: act, Enabled: true})
 	app.mu.Unlock()
 	app.saveState()
 	if err := app.rewriteAndRestart(); err != nil {
@@ -1072,8 +1073,16 @@ type rulePathStep struct {
 	Result string `json:"result"` // DIRECT / PROXY / REJECT / 节点名 / 未命中
 }
 
-// explainRulePath：host → 规则路径（纯函数，可测试）。
+// explainRulePath：host → 规则路径（纯函数，可测试；旧签名，内部转新结构）。
 func explainRulePath(host string, siteRules []SiteNodeRule, custom []CustomRule, currentNode string, adsBlock bool) []rulePathStep {
+	return explainRulePathItems(host, siteRules, migrateCustomRules(custom), currentNode, adsBlock)
+}
+
+// explainRulePathItems：host → 规则路径（结构化规则版）。
+// 域名类（DOMAIN/DOMAIN-SUFFIX/DOMAIN-KEYWORD）与 IP 类（IP-CIDR/IP-CIDR6）
+// 在这里真匹配；GEOSITE/GEOIP/规则集/UA/URL-REGEX/进程名在核心内匹配，
+// 这里只在未命中时注明一句，不展开。
+func explainRulePathItems(host string, siteRules []SiteNodeRule, custom []RuleItem, currentNode string, adsBlock bool) []rulePathStep {
 	h := strings.ToLower(strings.TrimSpace(host))
 	if hh, _, err := net.SplitHostPort(h); err == nil {
 		h = hh
@@ -1094,22 +1103,47 @@ func explainRulePath(host string, siteRules []SiteNodeRule, custom []CustomRule,
 		}
 	}
 	steps = append(steps, rulePathStep{Rule: "按网站选节点", Hit: false, Result: "未命中"})
-	// 3. 自定义规则
-	for _, cr := range custom {
-		if cr.Kind != "site" {
+	// 3. 自定义规则（结构化；关掉的不算）
+	hasAdvanced := false
+	for _, it := range custom {
+		if !it.Enabled {
 			continue
 		}
-		v := strings.ToLower(strings.TrimSpace(cr.Value))
-		if h == v || strings.HasSuffix(h, "."+v) {
-			act := cr.Action
+		v := strings.ToLower(strings.TrimSpace(it.Value))
+		hit := false
+		switch it.Type {
+		case ruleTypeDomain:
+			hit = h == v
+		case ruleTypeDomainSuffix:
+			hit = h == v || strings.HasSuffix(h, "."+v)
+		case ruleTypeDomainKey:
+			hit = strings.Contains(h, v)
+		case ruleTypeIPCIDR, ruleTypeIPCIDR6:
+			if ip := net.ParseIP(h); ip != nil {
+				if _, n, err := net.ParseCIDR(it.Value); err == nil && n.Contains(ip) {
+					hit = true
+				}
+			}
+		default:
+			// GEOSITE/GEOIP/RULE-SET/USER-AGENT/URL-REGEX/PROCESS-NAME：
+			// 在核心内匹配，这里不展开，只记一笔
+			hasAdvanced = true
+			continue
+		}
+		if hit {
+			act := it.Action
 			if act == "PROXY" {
 				act = currentNode
 			}
-			steps = append(steps, rulePathStep{Rule: "自定义规则：" + cr.Value + " → " + cr.Action, Hit: true, Result: act})
+			steps = append(steps, rulePathStep{Rule: "自定义规则：" + it.Type + "," + it.Value + " → " + it.Action, Hit: true, Result: act})
 			return steps
 		}
 	}
-	steps = append(steps, rulePathStep{Rule: "自定义规则", Hit: false, Result: "未命中"})
+	note := ""
+	if hasAdvanced {
+		note = "（另有 GEOSITE/GEOIP/规则集等高级规则在核心内匹配，这里不展开）"
+	}
+	steps = append(steps, rulePathStep{Rule: "自定义规则" + note, Hit: false, Result: "未命中"})
 	// 4. 广告拦截（近似：域名含 ads/ad/track）
 	if adsBlock && (strings.Contains(h, "ads.") || strings.Contains(h, ".ads") || strings.Contains(h, "adservice") || strings.Contains(h, "doubleclick") || strings.Contains(h, "tracking")) {
 		steps = append(steps, rulePathStep{Rule: "广告拦截（域名特征近似判断）", Hit: true, Result: "REJECT"})
@@ -1134,11 +1168,11 @@ func apiRulePath(w http.ResponseWriter, r *http.Request) {
 	}
 	app.mu.Lock()
 	site := append([]SiteNodeRule{}, app.state.SiteNodeRules...)
-	custom := append([]CustomRule{}, app.state.CustomRules...)
+	custom := app.effectiveRuleItemsLocked()
 	current := app.state.SelectedNode
 	ads := !app.state.AdsBlockOff
 	app.mu.Unlock()
-	steps := explainRulePath(host, site, custom, current, ads)
+	steps := explainRulePathItems(host, site, custom, current, ads)
 	writeJSON(w, map[string]interface{}{"ok": true, "host": host, "steps": steps, "final": steps[len(steps)-1].Result})
 }
 
@@ -1792,8 +1826,8 @@ func (a *App) gameWatchCheck() {
 		a.gameSeen[lp] = true
 		// 已有直连规则就不再提示
 		hasRule := false
-		for _, cr := range a.state.CustomRules {
-			if cr.Kind == "app" && strings.EqualFold(cr.Value, p) {
+		for _, it := range a.effectiveRuleItemsLocked() {
+			if it.Type == ruleTypeProcessName && strings.EqualFold(it.Value, p) {
 				hasRule = true
 				break
 			}
@@ -1845,14 +1879,15 @@ func apiGameWatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		app.mu.Lock()
-		for _, cr := range app.state.CustomRules {
-			if cr.Kind == "app" && strings.EqualFold(cr.Value, req.App) {
+		app.migrateLegacyRulesLocked()
+		for _, it := range app.state.RuleItems {
+			if it.Type == ruleTypeProcessName && strings.EqualFold(it.Value, req.App) {
 				app.mu.Unlock()
 				writeJSON(w, map[string]interface{}{"ok": false, "error": "已经有这条规则了"})
 				return
 			}
 		}
-		app.state.CustomRules = append(app.state.CustomRules, CustomRule{Kind: "app", Value: req.App, Action: "DIRECT"})
+		app.state.RuleItems = append(app.state.RuleItems, RuleItem{Type: ruleTypeProcessName, Value: req.App, Action: "DIRECT", Enabled: true})
 		if app.gamePrompt == req.App {
 			app.gamePrompt = ""
 		}
@@ -2138,7 +2173,7 @@ func apiProxyMode(w http.ResponseWriter, r *http.Request) {
 	// 复用 apiTun 的逻辑：直接改状态再重写配置重启；TUN 要管理员权限时
 	// apiTun 会走提权重启，这里先拦一道给明确提示。
 	if req.Mode == "tun" && !isAdmin() {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "开 TUN 需要管理员权限：请在“更多功能”里点 TUN 开关走提权流程，或右键 JCClash.exe 选择“以管理员身份运行”"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "开 TUN 需要管理员权限：请在“更多功能”里点 TUN 开关走提权流程，或右键 JCGO.exe 选择“以管理员身份运行”"})
 		return
 	}
 	wantTun := req.Mode == "tun"
@@ -2392,14 +2427,15 @@ func apiRulesOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app.mu.Lock()
-	rules := app.state.CustomRules
+	app.migrateLegacyRulesLocked()
+	rules := app.state.RuleItems
 	if len(req.Order) != len(rules) {
 		app.mu.Unlock()
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "顺序长度与规则数不一致"})
 		return
 	}
 	seen := map[int]bool{}
-	var reordered []CustomRule
+	var reordered []RuleItem
 	for _, idx := range req.Order {
 		if idx < 0 || idx >= len(rules) || seen[idx] {
 			app.mu.Unlock()
@@ -2409,7 +2445,7 @@ func apiRulesOrder(w http.ResponseWriter, r *http.Request) {
 		seen[idx] = true
 		reordered = append(reordered, rules[idx])
 	}
-	app.state.CustomRules = reordered
+	app.state.RuleItems = reordered
 	app.mu.Unlock()
 	app.saveState()
 	if err := app.rewriteAndRestart(); err != nil {

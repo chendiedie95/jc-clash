@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.jcclash"
-    android:versionCode="14"
-    android:versionName="2.4.0-dev">
+    android:versionCode="17"
+    android:versionName="2.6.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v2.6.0：保活引导页用 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+         跳电池优化白名单（系统弹框由用户自己点，App 只引导、不代劳）。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- v2.3.4：读 Wi-Fi SSID（SSID 自动开关、本地网络卡）要位置权限
          （安卓 10+ 拿 SSID 必须有定位权限，没给就读不到，不报错）。 -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -81,6 +84,12 @@
             android:name=".ScanActivity"
             android:exported="false"
             android:label="扫码导入订阅" />
+
+        <!-- v2.4.1：浏览器导入订阅（过 Cloudflare 验证的订阅站用） -->
+        <activity
+            android:name=".BrowserSubImportActivity"
+            android:exported="false"
+            android:label="浏览器导入订阅" />
 
         <!-- VPN 前台服务：安卓 14 起必须声明类型。VPN 没有专属类型，
              用 specialUse + 子类型说明（Play 政策要求写清用途）；
@@ -184,12 +193,32 @@
             </intent-filter>
         </receiver>
 
+        <!-- Tasker / MacroDroid / adb 自动化动作（v2.6.0）：外部应用要发广播，
+             必须 exported=true；只认上面三个 action。 -->
+        <receiver
+            android:name=".ProxyActionReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.jcclash.action.START" />
+                <action android:name="com.jcclash.action.STOP" />
+                <action android:name="com.jcclash.action.TOGGLE" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".NodeSwitchReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.jcclash.ACTION_NODE_SWITCH_LIST" />
                 <action android:name="com.jcclash.ACTION_NODE_SWITCH" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".ModeSwitchReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jcclash.ACTION_CYCLE_MODE" />
             </intent-filter>
         </receiver>
 

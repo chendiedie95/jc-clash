@@ -46,7 +46,12 @@ class CoreUpdate private constructor() {
     )
 
     companion object {
-        /** 当前内置版：AAR v0.3.23，内含 mihomo v1.19.36。 */
+        /**
+         * 当前内置版：AAR v0.3.23，内含 mihomo v1.19.36。
+         * v2.4.2：这份是咱们自己重编的（去掉 no_tailscale，带
+         * Tailscale 出站），不是官方原样发布的那个；官方原版
+         * 编译时带了 no_tailscale，Tailscale 出站是关掉的。
+         */
         const val CURRENT_WRAPPER = "v0.3.23"
         const val CURRENT_CORE = "v1.19.36"
 

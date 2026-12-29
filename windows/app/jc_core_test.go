@@ -48,8 +48,14 @@ func TestJcCoreImplementsCore(t *testing.T) {
 		t.Fatalf("version empty")
 	}
 	caps := jc.Capabilities()
-	if !caps.OutboundOnly || len(caps.Protocols) != 1 || caps.Protocols[0] != "vless" {
+	wantProtos := []string{"vless", "trojan", "ss", "vmess", "tuic", "anytls", "hysteria2", "trusttunnel"}
+	if !caps.OutboundOnly || len(caps.Protocols) != len(wantProtos) {
 		t.Fatalf("capabilities = %+v", caps)
+	}
+	for i, p := range wantProtos {
+		if caps.Protocols[i] != p {
+			t.Fatalf("capabilities = %+v", caps)
+		}
 	}
 	if !caps.Traffic || !caps.Logs || !caps.SeamlessSwitch {
 		t.Fatalf("capabilities = %+v, want traffic/logs/seamless", caps)

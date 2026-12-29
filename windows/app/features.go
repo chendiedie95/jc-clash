@@ -823,47 +823,22 @@ func apiKillSwitch(w http.ResponseWriter, r *http.Request) {
 }
 
 // ================= 自定义分流 =================
-
-// customRuleLine：自定义规则转核心规则行。动作 "PROXY" 不是真实节点/组名，
-// 必须翻译成策略组名再写进配置，否则 mihomo -t 报 "proxy [PROXY] not found"，
+//
+// v2.3.8：自定义规则已升级成结构化 RuleItem（见 ruleset.go）；下面两个
+// 旧函数只留作兼容薄层。动作 "PROXY" 不是真实节点/组名，必须翻译成
+// 策略组名再写进配置，否则 mihomo -t 报 "proxy [PROXY] not found"，
 // 校验失败退回保底规则，之后每次写配置都被这条坏规则拖垮
-//（v2.3.5 e2e 第 32 节 5 次校验失败的病根）。
+// （v2.3.5 e2e 第 32 节 5 次校验失败的病根）。
 func customRuleLine(cr CustomRule) string {
-	act := cr.Action
-	if act == "PROXY" {
-		act = groupName
+	it := customRuleToItem(cr)
+	if line, ok := ruleItemLine(it, nil, nil); ok {
+		return line
 	}
-	switch cr.Kind {
-	case "app":
-		return "PROCESS-NAME," + cr.Value + "," + act
-	default:
-		return "DOMAIN-SUFFIX," + cr.Value + "," + act
-	}
+	return ""
 }
 
 func validCustomRule(cr CustomRule) error {
-	switch cr.Kind {
-	case "app", "site":
-	default:
-		return fmt.Errorf("类型只能是 app（程序）或 site（网站）")
-	}
-	switch cr.Action {
-	case "DIRECT", "PROXY", "REJECT":
-	default:
-		return fmt.Errorf("动作只能是 DIRECT、PROXY 或 REJECT")
-	}
-	v := strings.TrimSpace(cr.Value)
-	if v == "" || strings.ContainsAny(v, ", \t\r\n") {
-		return fmt.Errorf("值不能为空，也不能含逗号或空格")
-	}
-	if cr.Kind == "site" {
-		v = strings.TrimPrefix(v, "*.")
-		v = strings.TrimPrefix(v, ".")
-		if !strings.Contains(v, ".") {
-			return fmt.Errorf("网站请填域名，如 example.com")
-		}
-	}
-	return nil
+	return validRuleItem(customRuleToItem(cr), nil, nil)
 }
 
 // rewriteAndRestart 重写核心配置；核心在跑就重启生效
@@ -884,10 +859,17 @@ func (a *App) rewriteAndRestart() error {
 }
 
 func apiCustomRules(w http.ResponseWriter, r *http.Request) {
+	// v2.3.8 兼容层：老接口仍可用，底层读写同一份 RuleItems
+	// （只认 PROCESS-NAME / DOMAIN-SUFFIX 两种，其他类型走 /api/rules）。
 	if r.Method == http.MethodGet {
 		app.mu.Lock()
 		defer app.mu.Unlock()
-		rules := app.state.CustomRules
+		var rules []CustomRule
+		for _, it := range app.effectiveRuleItemsLocked() {
+			if cr, ok := ruleItemToCustomRule(it); ok {
+				rules = append(rules, cr)
+			}
+		}
 		if rules == nil {
 			rules = []CustomRule{}
 		}
@@ -904,31 +886,51 @@ func apiCustomRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app.mu.Lock()
+	app.migrateLegacyRulesLocked()
 	switch req.Action {
 	case "add":
-		if err := validCustomRule(req.Rule); err != nil {
+		it := normalizeRuleItem(customRuleToItem(req.Rule))
+		if err := validRuleItem(it, app.knownTargetNames(), app.ruleSetNameSet()); err != nil {
 			app.mu.Unlock()
 			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		req.Rule.Value = strings.TrimSpace(req.Rule.Value)
-		if req.Rule.Kind == "site" {
-			req.Rule.Value = strings.TrimPrefix(strings.TrimPrefix(req.Rule.Value, "*."), ".")
-		}
-		app.state.CustomRules = append(app.state.CustomRules, req.Rule)
+		app.state.RuleItems = append(app.state.RuleItems, it)
 	case "delete":
-		if req.Index < 0 || req.Index >= len(app.state.CustomRules) {
+		// Index 是旧视图（仅 PROCESS-NAME / DOMAIN-SUFFIX）里的下标，
+		// 映射回 RuleItems 里的真实下标再删
+		real := -1
+		seen := 0
+		for i, it := range app.state.RuleItems {
+			if _, ok := ruleItemToCustomRule(it); !ok {
+				continue
+			}
+			if seen == req.Index {
+				real = i
+				break
+			}
+			seen++
+		}
+		if real < 0 {
 			app.mu.Unlock()
 			writeJSON(w, map[string]interface{}{"ok": false, "error": "序号不对"})
 			return
 		}
-		app.state.CustomRules = append(app.state.CustomRules[:req.Index], app.state.CustomRules[req.Index+1:]...)
+		app.state.RuleItems = append(app.state.RuleItems[:real], app.state.RuleItems[real+1:]...)
 	default:
 		app.mu.Unlock()
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "未知操作"})
 		return
 	}
-	rules := app.state.CustomRules
+	var rules []CustomRule
+	for _, it := range app.state.RuleItems {
+		if cr, ok := ruleItemToCustomRule(it); ok {
+			rules = append(rules, cr)
+		}
+	}
+	if rules == nil {
+		rules = []CustomRule{}
+	}
 	app.mu.Unlock()
 	app.saveState()
 	if err := app.rewriteAndRestart(); err != nil {
@@ -1123,13 +1125,15 @@ func apiSubscriptions(w http.ResponseWriter, r *http.Request) {
 		for _, s := range list {
 			active := !app.state.Aggregated && s.URL == app.state.SubscriptionURL
 			rows = append(rows, map[string]interface{}{
-				"name":         subDisplayName(s.Name, s.URL),
-				"url":          s.URL,
-				"url_masked":   subMaskURL(s.URL),
-				"line":         subBuildLine(s.NodeCount, parseSubUserInfo(s.UserInfo), s.LastUpdatedAt, now),
-				"active":       active,
-				"node_count":   s.NodeCount,
-				"last_updated": s.LastUpdatedAt,
+				"name":           subDisplayName(s.Name, s.URL),
+				"url":            s.URL,
+				"url_masked":     subMaskURL(s.URL),
+				"line":           subBuildLine(s.NodeCount, parseSubUserInfo(s.UserInfo), s.LastUpdatedAt, now),
+				"active":         active,
+				"node_count":     s.NodeCount,
+				"last_updated":   s.LastUpdatedAt,
+				"browser_import": s.BrowserImport,
+				"needs_reverify": s.NeedsReverify,
 			})
 		}
 		writeJSON(w, map[string]interface{}{

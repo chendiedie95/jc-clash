@@ -333,14 +333,14 @@ assert w[pe:pe+4]==b'PE\0\0', '不是 PE'
 assert struct.unpack('<H',w[pe+4:pe+6])[0]==0x8664, '不是 x86-64'
 exe_path='/home/hatch/workspace/mini-clash-windows/JCClash-noupx.exe'
 if not os.path.exists(exe_path):
-    exe_path='/home/hatch/workspace/mini-clash-windows/JCClash.exe'
+    exe_path='/home/hatch/workspace/mini-clash-windows/JCGO.exe'
 exe=open(exe_path,'rb').read()
 assert exe.find(w[:4096])>=0, 'exe 里找不到内嵌的 wintun.dll'
 print('wintun.dll PE 检查通过，%d 字节，已嵌进 Windows exe' % len(w))
 "; ok $? "wintun.dll 是合法 x86-64 PE 文件且已嵌进 Windows exe"
 ! grep -q "cp wintun/wintun.dll" "$ROOT/build.sh"; ok $? "build.sh 不再单独发布 wintun.dll"
 python3 -c "
-d=open('/home/hatch/workspace/mini-clash-windows/JCClash-noupx.exe','rb').read() if __import__('os').path.exists('/home/hatch/workspace/mini-clash-windows/JCClash-noupx.exe') else open('/home/hatch/workspace/mini-clash-windows/JCClash.exe','rb').read()
+d=open('/home/hatch/workspace/mini-clash-windows/JCClash-noupx.exe','rb').read() if __import__('os').path.exists('/home/hatch/workspace/mini-clash-windows/JCClash-noupx.exe') else open('/home/hatch/workspace/mini-clash-windows/JCGO.exe','rb').read()
 assert d.count(b'asInvoker')>0, 'manifest 不是 asInvoker'
 assert d.count(b'requireAdministrator')==0, 'manifest 被改成每次启动都提权了'
 print('manifest 仍是 asInvoker，没有 requireAdministrator')
@@ -844,8 +844,8 @@ grep -q 'id="friendAlertHiddenChk"' /tmp/mctest-page.html; ok $? "节点提醒�
 grep -q 'id="friendAlertHidden" style="display:none' /tmp/mctest-page.html; ok $? "隐藏开关默认不显示"
 grep -q 'verTapCount' /tmp/mctest-page.html; ok $? "连点 5 下版本号揭示隐藏开关"
 grep -q 'class="halo' /tmp/mctest-page.html; ok $? "界面有开关光晕动画"
-grep -q 'chendiedie95.github.io/jcgo-downloads/JCClash.exe' "$ROOT/app/appupdate.go"; ok $? "更新器优先走 GitHub Pages"
-grep -q 'jcgo-downloads.vercel.app/JCClash.exe' "$ROOT/app/appupdate.go"; ok $? "更新器最后走 Vercel"
+grep -q 'chendiedie95.github.io/jcgo-downloads/JCGO.exe' "$ROOT/app/appupdate.go"; ok $? "更新器优先走 GitHub Pages"
+grep -q 'jcgo-downloads.vercel.app/JCGO.exe' "$ROOT/app/appupdate.go"; ok $? "更新器最后走 Vercel"
 ! sed -n '/^func appUpdateDownloadSources/,/^}/p' "$ROOT/app/appupdate.go" | grep -q 'jian.loc.cc'; ok $? "自己域名已从 exe 更新源移除"
 ! sed -n '/^func appUpdateDownloadSources/,/^}/p' "$ROOT/app/appupdate.go" | grep -q 'jsdelivr'; ok $? "jsDelivr 已从 exe 更新源移除"
 grep -q '"/api/app-update/progress"' "$ROOT/app/main.go"; ok $? "路由注册了 /api/app-update/progress"

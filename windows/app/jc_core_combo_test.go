@@ -299,12 +299,14 @@ func TestJcCoreComboStartIneligible(t *testing.T) {
 	a := testComboApp(t)
 	front := &fakeCore{}
 	combo := &JcCoreCombo{app: a, engine: NewJcCore(), front: front}
-	// 选中 hysteria2 节点：引擎守卫拒绝，前端不启动、引擎不跑。
+	// 选中 snell 节点：引擎守卫拒绝，前端不启动、引擎不跑。
 	// 注意：vmess 不能再当“不适用”例子——2.5d 起 vmess AEAD（alterId=0）
-	// 已支持，合规的 vmess 节点现在是 eligible；hysteria2 才是
-	// 本核永久不支持的类型。
+	// 已支持，合规的 vmess 节点现在是 eligible；hysteria2 /
+	// trusttunnel 也已于 2026-12-26 接入，空凭证的 Hy2 节点报的是
+	// ErrInvalidConfig（结构错误）而不是 ErrNodeNotEligible；
+	// 用 snell（本核不支持的类型）当反例。
 	maps := []interface{}{
-		map[string]interface{}{"type": "hysteria2", "name": "c", "server": "127.0.0.1", "port": 443},
+		map[string]interface{}{"type": "snell", "name": "c", "server": "127.0.0.1", "port": 443},
 	}
 	cfg := coreapi.CoreConfig{Nodes: nodesFromProxyMaps(maps), SelectedNode: "c", Mode: coreapi.ModeRule}
 	if err := combo.Start(context.Background(), cfg); !errors.Is(err, coreapi.ErrNodeNotEligible) {

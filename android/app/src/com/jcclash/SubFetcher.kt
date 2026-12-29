@@ -123,10 +123,27 @@ class SubFetcher private constructor() {
             return downloadDetailed(urlStr, USER_AGENT, logDir)
         }
 
+        /**
+         * 带浏览器验证 Cookie 下载（v2.4.1 浏览器导入）：有些订阅站
+         * 前面挡着 Cloudflare JS 验证，用户在 WebView 里过验证后
+         * 拿到的 cf_clearance 之类 cookie 存下来，之后自动刷新带上
+         * 就能直接拉到订阅，不用每次都进浏览器。cookieHeader 传
+         * null 就是不带（老行为不变）。
+         *
+         * 安全：Cookie 只发给订阅自己的 host——跳转只许同站（下面
+         * 的硬规矩），所以 Cookie 头永远只发给同一个 host，不会漏
+         * 给陌生站（与 Authorization 头同一条规矩）。
+         */
+        @JvmStatic
+        @Throws(Exception::class)
+        fun downloadDetailed(urlStr: String, cookieHeader: String?): DownloadResult {
+            return downloadInternal(urlStr, USER_AGENT, logDir, cookieHeader)
+        }
+
         @JvmStatic
         @Throws(Exception::class)
         fun downloadDetailed(urlStr: String, userAgent: String, dir: File?): DownloadResult {
-            return downloadInternal(urlStr, userAgent, dir)
+            return downloadInternal(urlStr, userAgent, dir, null)
         }
 
         @JvmStatic
@@ -144,11 +161,11 @@ class SubFetcher private constructor() {
         @JvmStatic
         @Throws(Exception::class)
         fun download(urlStr: String, userAgent: String, dir: File?): String {
-            return downloadInternal(urlStr, userAgent, dir).body
+            return downloadInternal(urlStr, userAgent, dir, null).body
         }
 
         private fun downloadInternal(
-            urlStr: String, userAgent: String, dir: File?
+            urlStr: String, userAgent: String, dir: File?, cookieHeader: String?
         ): DownloadResult {
             if (!isHttpsUrl(urlStr)) {
                 throw Exception("只支持 https:// 开头的订阅链接（http:// 不安全，已拒绝）")
@@ -169,6 +186,11 @@ class SubFetcher private constructor() {
                     conn.readTimeout = 15000
                     conn.instanceFollowRedirects = false
                     conn.setRequestProperty("User-Agent", userAgent)
+                    // 浏览器验证 Cookie：只发给订阅自己的 host（跳转
+                    // 只许同站，所以每跳都是同一个 host，不会漏出去）。
+                    if (!cookieHeader.isNullOrBlank()) {
+                        conn.setRequestProperty("Cookie", cookieHeader)
+                    }
                     // 跳转目标自带 userinfo 时用它的，否则保留上一跳的
                     // （跳转只许同站，所以认证头永远只发给同一个 host）。
                     val hopAuth = basicAuthHeader(url) ?: authHeader

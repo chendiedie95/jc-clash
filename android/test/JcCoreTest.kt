@@ -8,6 +8,8 @@ import com.jcclash.core.CoreNode
 import com.jcclash.core.CoreState
 import com.jcclash.core.JcCore
 import com.jcclash.core.JcCorePort
+import com.jcclash.core.isJcCoreEligible
+import com.jcclash.core.explainJcCoreIneligible
 
 /**
  * 自研核适配器单测（2b 第 4 步）。
@@ -150,6 +152,62 @@ object JcCoreTest {
         )
         val trickyParsed = Json.obj(Json.parse(tricky))
         check(Json.str(trickyParsed, "selectedNode", "") == "节\"点\\A", "引号与反斜杠应正确转义")
+
+        // ---- Hy2 带宽字段：fromMap 解析（up/down 字符串 → 字节/秒）、
+        // configJson 序列化（字段名与 Go tag 对齐）、准入（负数不适用）----
+        val hy2Map = mapOf<String, Any?>(
+            "type" to "hysteria2", "name" to "hy2", "server" to "127.0.0.1", "port" to 443,
+            "password" to "auth", "sni" to "www.microsoft.com",
+            "obfs" to "salamander", "obfs-password" to "psk-1234",
+            "ports" to "20000-50000", "hop-interval" to "60s",
+            "up" to "100 Mbps", "down" to "200 Mbps"
+        )
+        val hy2 = CoreNode.fromMap(hy2Map)
+        check(hy2 != null, "Hy2 fromMap 不应为空")
+        check(hy2!!.upBandwidthBps == 12500000L, "up \"100 Mbps\" 应解析为 12500000 Bps，得到 ${hy2.upBandwidthBps}")
+        check(hy2.downBandwidthBps == 25000000L, "down \"200 Mbps\" 应解析为 25000000 Bps，得到 ${hy2.downBandwidthBps}")
+        check(hy2.hopPorts == "20000-50000" && hy2.hopIntervalSeconds == 60, "跳跃字段不应被带宽解析弄坏")
+        check(isJcCoreEligible(hy2), "带合法带宽的 Hy2 节点应适用")
+        val hy2Json = JcCore.configJson(CoreConfig(nodes = listOf(hy2), selectedNode = "hy2", mode = CoreMode.RULE, homeDir = "/tmp/jc"))
+        val hy2Parsed = Json.obj(Json.parse(hy2Json))
+        val hy2NodeJson = Json.obj(Json.arr(hy2Parsed?.get("nodes"))?.get(0))
+        check(Json.num(hy2NodeJson, "upBandwidthBps", 0) == 12500000L, "upBandwidthBps 应进 JSON")
+        check(Json.num(hy2NodeJson, "downBandwidthBps", 0) == 25000000L, "downBandwidthBps 应进 JSON")
+        // 数字直取、字节单位、解析失败回 0。
+        check(CoreNode.fromMap(hy2Map + ("up" to "10 MB/s"))?.upBandwidthBps == 10000000L, "up \"10 MB/s\" 应为 10000000 Bps")
+        check(CoreNode.fromMap(hy2Map + ("up" to 12345))?.upBandwidthBps == 12345L, "up 数字应直取为字节/秒")
+        check(CoreNode.fromMap(hy2Map + ("up" to "abc"))?.upBandwidthBps == 0L, "up 解析失败应回 0")
+        check(CoreNode.fromMap(hy2Map - "up")?.upBandwidthBps == 0L, "缺 up 应为 0（不限）")
+        // 负带宽不适用（Go 侧 ValidateNode 也拒）。
+        val hy2Neg = CoreNode.fromMap(hy2Map + ("up" to "-5 Mbps"))
+        check(hy2Neg != null && hy2Neg.upBandwidthBps < 0, "负带宽应原样解析出来")
+        check(!isJcCoreEligible(hy2Neg!!), "负上行带宽的 Hy2 节点应不适用")
+
+        // ---- TrustTunnel client_random key：fromMap 解析（kebab 与 snake 两键）、
+        // configJson 序列化（字段名与 Go tag 对齐）、准入（显式 h3 + key 不适用）----
+        val ttMap = mapOf<String, Any?>(
+            "type" to "trusttunnel", "name" to "tt", "server" to "127.0.0.1", "port" to 443,
+            "username" to "u", "password" to "p", "sni" to "tt.example.test",
+            "alpn" to listOf("h2"), "client-random-auth-key" to "00112233445566778899aabbccddeeff"
+        )
+        val tt = CoreNode.fromMap(ttMap)
+        check(tt != null, "TT fromMap 不应为空")
+        check(tt!!.clientRandomAuthKey == "00112233445566778899aabbccddeeff", "client-random-auth-key 应解析出来，得到 ${tt.clientRandomAuthKey}")
+        check(isJcCoreEligible(tt), "h2 + key 的 TT 节点应适用")
+        check(explainJcCoreIneligible(tt).isEmpty(), "h2 + key 的 TT 节点不应有不适用原因")
+        val ttJson = JcCore.configJson(CoreConfig(nodes = listOf(tt), selectedNode = "tt", mode = CoreMode.RULE, homeDir = "/tmp/jc"))
+        val ttParsed = Json.obj(Json.parse(ttJson))
+        val ttNodeJson = Json.obj(Json.arr(ttParsed?.get("nodes"))?.get(0))
+        check(Json.str(ttNodeJson, "clientRandomAuthKey", "") == "00112233445566778899aabbccddeeff", "clientRandomAuthKey 应进 JSON")
+        // snake_case 键也认；显式 h3 + key 不适用，auto + key 适用，不带 key 的 h3 适用。
+        check(CoreNode.fromMap(ttMap + ("client-random-auth-key" to null) + ("client_random_auth_key" to "aabbcc"))?.clientRandomAuthKey == "aabbcc", "snake_case 键应被认出来")
+        val ttH3 = CoreNode.fromMap(ttMap + ("alpn" to listOf("h3")))
+        check(ttH3 != null && !isJcCoreEligible(ttH3), "显式 h3 + key 的 TT 节点应不适用")
+        check(explainJcCoreIneligible(ttH3!!).contains("HTTP/2"), "显式 h3 + key 应报 HTTP/2 原因，得到 ${explainJcCoreIneligible(ttH3)}")
+        val ttAuto = CoreNode.fromMap(ttMap + ("alpn" to listOf("h2", "h3")))
+        check(ttAuto != null && isJcCoreEligible(ttAuto), "auto + key 的 TT 节点应适用")
+        val ttH3NoKey = CoreNode.fromMap(ttMap - "client-random-auth-key" + ("alpn" to listOf("h3")))
+        check(ttH3NoKey != null && isJcCoreEligible(ttH3NoKey), "显式 h3 不带 key 的 TT 节点应适用")
 
         // ---- start / stop / state ----
         jc.start(testConfig())

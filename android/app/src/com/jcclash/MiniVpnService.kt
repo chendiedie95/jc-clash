@@ -79,6 +79,15 @@ class MiniVpnService : VpnService() {
         var currentNode: String? = null
 
         /**
+         * 本次启动自研核不稳、自动回落到默认核心时的说明（null = 没回落）。
+         * MainActivity 读它显示在状态行/诊断页，让用户知道现在跑的是
+         * 回落后的默认核心、而不是自研核。每次启动开始时清掉。
+         */
+        @JvmField
+        @Volatile
+        var coreFallbackNote: String? = null
+
+        /**
          * 开/关状态机（v2.3 修“能开不能关”）：doStart 线程凭 Token 跑，
          * 点关作废旧 Token，过期线程写不回 running=true；延迟重起用
          * userStopGeneration 判断用户有没有在窗口内点关。
@@ -287,15 +296,44 @@ class MiniVpnService : VpnService() {
                 node, nodes
             )
             CoreFactory.setActive(core)
-            core.start(
-                CoreConfig(
-                    nodes = nodes,
-                    selectedNode = node ?: "",
-                    mode = CoreMode.fromString(prefs.getString("mode", null)),
-                    homeDir = filesDir.absolutePath,
-                    sdkInt = Build.VERSION.SDK_INT
+            coreFallbackNote = null
+            // 自研核不稳自动回落：默认是自研核，启动失败（引擎起不来、
+            // SOCKS5 入口没起来、配置重写失败等）时不直接判死刑，改用
+            // 默认核心 mihomo 再试一次，代理不断；只在自研核模式下回落，
+            // 默认核心本身失败就按原路报错。回落原因记到 coreFallbackNote，
+            // 界面/诊断页显示，让用户知道现在跑的是回落后的默认核心。
+            var activeCore = core
+            try {
+                activeCore.start(
+                    CoreConfig(
+                        nodes = nodes,
+                        selectedNode = node ?: "",
+                        mode = CoreMode.fromString(prefs.getString("mode", null)),
+                        homeDir = filesDir.absolutePath,
+                        sdkInt = Build.VERSION.SDK_INT
+                    )
                 )
-            )
+            } catch (e: Exception) {
+                if (core is com.jcclash.core.JcCoreCombo) {
+                    Log.w("JCGo", "自研核启动失败，回落到默认核心：" + e.message)
+                    coreFallbackNote = "自研核启动失败，已自动切换到默认核心（" +
+                        (e.message ?: "未知原因") + "）"
+                    CoreFactory.stopActiveEngine()
+                    activeCore = MihomoCore
+                    CoreFactory.setActive(activeCore)
+                    activeCore.start(
+                        CoreConfig(
+                            nodes = nodes,
+                            selectedNode = node ?: "",
+                            mode = CoreMode.fromString(prefs.getString("mode", null)),
+                            homeDir = filesDir.absolutePath,
+                            sdkInt = Build.VERSION.SDK_INT
+                        )
+                    )
+                } else {
+                    throw e
+                }
+            }
             // core 初始化是 15 秒等待，点关最可能发生在这里：醒来先查
             // 凭证，过期直接返回，不再建 TUN。
             if (!lifecycle.isCurrent(token)) return

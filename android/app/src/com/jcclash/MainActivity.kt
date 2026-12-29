@@ -224,10 +224,9 @@ class MainActivity : Activity() {
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         appliedThemeMode = ThemeMode.currentMode(this)
         // v2.6 Skylark 深色主页：底色与卡片颜色都在 activity_main.xml 里写死，
-        // 不再走换肤/液态玻璃（换肤只影响“更多”页）；标题 Go 一词保持品牌蓝。
-        findViewById<TextView>(R.id.tv_title_go).setTextColor(
-            resources.getColor(R.color.skylark_blue)
-        )
+        // 不再走换肤/液态玻璃（换肤只影响“更多”页）。
+        // （最上方标题行已去掉：开关直接顶在最上方，标题不再占地方；
+        // 订阅从“更多 → 我的订阅”进，右上角“＋”入口随标题行一起去掉。）
         appliedSkinId = prefs.getString("skin", "blue") ?: "blue"
         appliedGlass = prefs.getString(GlassKit.PREF_GLASS, "light") ?: "light"
         connectedSinceMs = prefs.getLong("connected_since_ms", 0L)
@@ -348,10 +347,7 @@ class MainActivity : Activity() {
         updateModeSegment()
         updateServerCard()
 
-        // 右上角圆形“＋”：弹出订阅下拉菜单（再点一次、点遮罩、点 × 都收回）
-        findViewById<View>(R.id.btn_add_sub).setOnClickListener {
-            if (subMenuVisible) hideSubMenu() else showSubMenu()
-        }
+        // 右上角圆形“＋”入口已随标题行去掉：订阅菜单从“更多 → 我的订阅”进。
         // 点菜单外面（遮罩区）收回：ScrollView 盖满全屏，卡片以外的
         // 触摸都落到它身上；卡片里的行、按钮各自消费点击，不会误收。
         svSubMenu.setOnClickListener { hideSubMenu() }

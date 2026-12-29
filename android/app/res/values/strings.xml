@@ -74,10 +74,10 @@
     <string name="action_restore_backup">恢复配置备份</string>
     <string name="mode_lazy_rules">懒人规则（国内直连、国外走代理、广告拦截）</string>
     <string name="section_core_choice">核心选择</string>
-    <string name="core_mihomo">默认核心（全部协议）</string>
-    <string name="core_jc_core">自研核（仅 VLESS+Reality）</string>
-    <string name="core_choice_desc_mihomo">默认核心支持全部协议，老用户升级后行为不变</string>
-    <string name="core_choice_desc_jc">自研核只支持 VLESS+Reality 节点，其他节点会自动用默认核心</string>
+    <string name="core_mihomo">默认核心（全部协议，稳定备用）</string>
+    <string name="core_jc_core">自研核（9 个协议，默认）</string>
+    <string name="core_choice_desc_mihomo">默认核心支持全部协议；自研核不稳时自动切回它，代理不断</string>
+    <string name="core_choice_desc_jc">自研核是默认核心，支持 9 个协议（VLESS+Reality、Trojan、SS、VMess、TUIC、AnyTLS、Hy2、TrustTunnel 等）；不适用节点或启动失败时自动用默认核心，代理不断</string>
     <string name="section_usage_stats">匿名使用统计</string>
     <string name="usage_stats_title">匿名使用统计（自愿上报）</string>
     <string name="usage_stats_desc">开启后每天上报一次匿名使用数据：App 版本、用的哪个核心、哪种协议、随机匿名设备 ID、时间戳。不上报节点清单、服务器地址、浏览内容。默认关闭，随时可以关掉。</string>

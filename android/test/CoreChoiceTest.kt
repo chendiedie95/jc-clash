@@ -100,19 +100,25 @@ object CoreChoiceTest {
         )
         check(CoreChoice.explainIneligible(realityNode()).isEmpty(), "适用节点的原因应为空")
 
-        // ---- 选择解析：默认永远是 mihomo ----
-        check(CoreChoice.parseChoice(null) == CoreChoice.CHOICE_MIHOMO, "null 应解析为默认核心")
-        check(CoreChoice.parseChoice("") == CoreChoice.CHOICE_MIHOMO, "空应解析为默认核心")
+        // ---- 选择解析：默认是自研核（2026-12-29 改：默认 jc-core，
+        // 不稳时自动回落 mihomo） ----
+        check(CoreChoice.parseChoice(null) == CoreChoice.CHOICE_JC_CORE, "null 应解析为自研核（默认）")
+        check(CoreChoice.parseChoice("") == CoreChoice.CHOICE_JC_CORE, "空应解析为自研核（默认）")
         check(
-            CoreChoice.parseChoice("something-else") == CoreChoice.CHOICE_MIHOMO,
-            "未知值应解析为默认核心"
+            CoreChoice.parseChoice("something-else") == CoreChoice.CHOICE_JC_CORE,
+            "未知值应解析为自研核（默认）"
+        )
+        check(
+            CoreChoice.parseChoice(CoreChoice.CHOICE_MIHOMO) == CoreChoice.CHOICE_MIHOMO,
+            "mihomo 应解析为默认核心"
         )
         check(
             CoreChoice.parseChoice(CoreChoice.CHOICE_JC_CORE) == CoreChoice.CHOICE_JC_CORE,
             "jc-core 应解析为自研核"
         )
-        check(!CoreChoice.isJcCoreChoice(null), "null 不是自研核")
+        check(CoreChoice.isJcCoreChoice(null), "null 是自研核（默认）")
         check(CoreChoice.isJcCoreChoice(CoreChoice.CHOICE_JC_CORE), "jc-core 是自研核")
+        check(!CoreChoice.isJcCoreChoice(CoreChoice.CHOICE_MIHOMO), "mihomo 不是自研核")
 
         // ---- 批量统计 ----
         val mixed = listOf(

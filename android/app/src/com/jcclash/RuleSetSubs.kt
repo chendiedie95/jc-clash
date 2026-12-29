@@ -343,7 +343,7 @@ class RuleSetSubs private constructor() {
                 conn.connectTimeout = 15000
                 conn.readTimeout = 60000
                 conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", "JCGo/2.6.0")
+                conn.setRequestProperty("User-Agent", "JCGo/2.7.0")
                 conn.setRequestProperty("Accept", "text/plain, */*")
                 if (conn.responseCode != 200) return null
                 val sb = StringBuilder()

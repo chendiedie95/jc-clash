@@ -4,10 +4,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.jcclash.core.CoreConfig
@@ -97,6 +103,13 @@ class MiniVpnService : VpnService() {
 
         private const val NOTIF_ID = 1
         private const val CHANNEL_ID = "jc_clash"
+
+        /** 核心心跳间隔：30 秒（轻量探针，只在代理在跑时跑）。 */
+        private const val HEARTBEAT_INTERVAL_MS = 30000L
+        /** 自重启防抖：800ms 内多次触发只重起一次（与 MainActivity.restartProxy 同节奏）。 */
+        private const val SELF_RESTART_DEBOUNCE_MS = 800L
+        /** 自重启停→起间隔：1.5 秒，等 onDestroy 走完、状态回到 IDLE 再起。 */
+        private const val SELF_RESTART_START_DELAY_MS = 1500L
     }
 
     private var worker: Thread? = null
@@ -118,6 +131,37 @@ class MiniVpnService : VpnService() {
 
     /** 停 TUN 只做一次的 guard：onDestroy 与过期启动线程的收尾可能同时调 stopTun。 */
     private val tunStopGuard = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** 网络切换自动重连 + 核心心跳共用的主线程 Handler（自重启防抖也走它）。 */
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 切网 / 心跳触发的自重启：只留一个待执行的，新的先取消旧的再排。 */
+    private var pendingSelfRestart: Runnable? = null
+
+    /** 核心心跳连续探不到的次数：连续两次才重启（防 transient 误判）。 */
+    private var heartbeatMiss = 0
+
+    /** 核心心跳：每 30 秒探一次核心还活着吗，死了就自重启。 */
+    private val heartbeatRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            if (coreAliveProbe()) {
+                heartbeatMiss = 0
+            } else {
+                heartbeatMiss++
+                if (heartbeatMiss >= 2) {
+                    heartbeatMiss = 0
+                    Log.w("JCGo", "核心心跳连续两次探不到，自动重启")
+                    scheduleSelfRestart()
+                    return
+                }
+            }
+            mainHandler.postDelayed(this, HEARTBEAT_INTERVAL_MS)
+        }
+    }
+
+    /** 网络变化监听：切 Wi-Fi/5G 时自动重建隧道（开关在设置里，默认开）。 */
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     /** protect 失败到阈值时只触发一次自动停：native 线程可能连续调 protect，防重复抛停。 */
     private val protectStopPosted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -161,6 +205,8 @@ class MiniVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        // 切网自动重连：监听默认网络变化（v2.6.0；只在代理在跑时触发）。
+        registerNetworkCallback()
         // 2b 步骤②：MihomoCore 的运行环境与状态来源（Core 接口的接线）。
         MihomoCore.bindEnvironment(File(applicationInfo.nativeLibraryDir)) {
             CoreVerify.readExpected(assets.open("core-sha256.txt"))
@@ -212,6 +258,10 @@ class MiniVpnService : VpnService() {
         lifecycle.requestStop()
         running = false
         stopSpeedThread()
+        // 心跳与待执行的自重启一起停：停了就是停了，别再自己拉起来。
+        stopHeartbeat()
+        pendingSelfRestart?.let { mainHandler.removeCallbacks(it) }
+        pendingSelfRestart = null
         worker?.interrupt()
         stopTunBounded()
         // 组合在跑时把引擎也停掉（TUN 已由上面停掉，这里只停引擎，
@@ -256,7 +306,19 @@ class MiniVpnService : VpnService() {
         b.addAddress("172.19.0.1", 30)
         b.addRoute("0.0.0.0", 0)
         b.addDnsServer("172.19.0.2")
-        b.setMtu(1400)
+        // TUN MTU（v2.6.0 可配）：0=自动（1400，当前行为）；
+        // 5G/PPPoE/嵌套隧道下大 MTU 会触发 PMTU 黑洞，降到 1400/1280 就好。
+        val mtu = prefs.getInt("tun_mtu", 0).let { if (it > 0) it else 1400 }
+        b.setMtu(mtu)
+        // IPv6 策略（v2.6.0）：1=禁用时把 IPv6 默认路由也吸进 TUN 丢掉，
+        // 防止原生 IPv6 绕过代理直连；其余模式只走 IPv4（当前行为）。
+        // 加不上（个别机型不支持）也不影响启动，try-catch 兜底。
+        if (prefs.getInt("ipv6_mode", 0) == 1) {
+            try {
+                b.addRoute("::", 0)
+            } catch (ignored: Exception) {
+            }
+        }
         b.setSession("JCGo")
         b.setBlocking(false)
         // 按应用分流：用户在“更多”里选的 App 不走代理（直接联网）。
@@ -273,6 +335,131 @@ class MiniVpnService : VpnService() {
         val pfd: ParcelFileDescriptor? = b.establish()
         if (pfd == null) throw Exception("VPN 权限未授予")
         return pfd.detachFd()
+    }
+
+    // ---- 网络切换自动重连 + 核心心跳（v2.6.0） ----
+
+    /** 注册默认网络变化监听：切 Wi-Fi/5G、地铁出站、锁屏后网络恢复时触发。 */
+    private fun registerNetworkCallback() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager?
+            ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                // VPN 自身网络的变化不算（VPN 一建立默认网络就切到它身上，
+                // 不过滤会自己触发自己、死循环重起）。
+                val caps = try {
+                    cm.getNetworkCapabilities(network)
+                } catch (e: Exception) {
+                    null
+                }
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
+                onNetworkChanged()
+            }
+
+            override fun onLost(network: Network) {
+                onNetworkChanged()
+            }
+        }
+        networkCallback = cb
+        try {
+            cm.registerDefaultNetworkCallback(cb)
+        } catch (e: Exception) {
+            networkCallback = null
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager?
+            cm?.unregisterNetworkCallback(cb)
+        } catch (ignored: Exception) {
+        }
+    }
+
+    /** 网络变了：只在代理在跑、且开关开着时走自重启；没开代理时什么都不做。 */
+    private fun onNetworkChanged() {
+        if (!running) return
+        val prefs = getSharedPreferences("jc_clash", MODE_PRIVATE)
+        if (!prefs.getBoolean("auto_reconnect_on_net_change", true)) return
+        scheduleSelfRestart()
+    }
+
+    /**
+     * 服务内自重启（切网自动重连、核心心跳复活共用）：800ms 防抖，只留一个；
+     * 停掉当前实例，1.5 秒后再起一个（等 onDestroy 走完、状态回到 IDLE，
+     * 否则 requestStart 拿不到凭证）；节点与代理模式保持不变。
+     * 用户中途点了关就作废（userStopGeneration 代数，复用 restartProxy 的
+     * 机制）：排队时记下代数，起之前再查一次，变了就不起。
+     */
+    private fun scheduleSelfRestart() {
+        pendingSelfRestart?.let { mainHandler.removeCallbacks(it) }
+        val gen = lifecycle.currentUserStopGeneration()
+        val r = Runnable {
+            pendingSelfRestart = null
+            if (!running) return@Runnable
+            if (!lifecycle.isUserStopGenerationCurrent(gen)) return@Runnable
+            val prefs = getSharedPreferences("jc_clash", MODE_PRIVATE)
+            val node = currentNode ?: prefs.getString("selected_node", "")
+            val mode = proxyMode
+            // 停当前实例（不经过 noteUserStop，代数不变，本次重起不受影响）。
+            stopNow()
+            mainHandler.postDelayed({
+                if (!lifecycle.isUserStopGenerationCurrent(gen)) return@postDelayed
+                if (lifecycle.isAlive() || running) return@postDelayed
+                val i = Intent(applicationContext, MiniVpnService::class.java)
+                i.putExtra("node", node)
+                i.putExtra("proxy_mode", mode)
+                try {
+                    startForegroundService(i)
+                } catch (ignored: Exception) {
+                }
+                // 兜底：1 秒后还没起来（requestStart 撞上 STOPPING）就再试一次。
+                mainHandler.postDelayed({
+                    if (!lifecycle.isUserStopGenerationCurrent(gen)) return@postDelayed
+                    if (lifecycle.isAlive() || running) return@postDelayed
+                    val retry = Intent(applicationContext, MiniVpnService::class.java)
+                    retry.putExtra("node", node)
+                    retry.putExtra("proxy_mode", mode)
+                    try {
+                        startForegroundService(retry)
+                    } catch (ignored: Exception) {
+                    }
+                }, 1000)
+            }, SELF_RESTART_START_DELAY_MS)
+        }
+        pendingSelfRestart = r
+        mainHandler.postDelayed(r, SELF_RESTART_DEBOUNCE_MS)
+    }
+
+    /**
+     * 核心还活着吗：两路探针——组合核看引擎真实状态（JcCoreCombo.state 查
+     * Go 引擎），mihomo 看控制器流量接口（native 死了就抛异常/空串）。
+     * mihomo 的 state() 是生命周期派生的，单独看它等于没查，所以必须
+     * 再探 trafficJson。只在代理在跑时调用。
+     */
+    private fun coreAliveProbe(): Boolean {
+        return try {
+            if (CoreFactory.activeCore().state() != CoreState.RUNNING) return false
+            val json = MihomoCore.trafficJson()
+            if (json.isBlank()) return false
+            JSONObject(json)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun startHeartbeat() {
+        heartbeatMiss = 0
+        mainHandler.removeCallbacks(heartbeatRunnable)
+        mainHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
+    }
+
+    private fun stopHeartbeat() {
+        mainHandler.removeCallbacks(heartbeatRunnable)
+        heartbeatMiss = 0
     }
 
     private fun doStart(token: ProxyLifecycle.Token) {
@@ -393,6 +580,8 @@ class MiniVpnService : VpnService() {
             sendState()
             // v2.3.4：通知栏实时速度（每 2 秒采样核心累计流量，上下行分开显示）
             startSpeedThread(node)
+            // v2.6.0：核心心跳（每 30 秒探一次，连续两次探不到自动重启）。
+            startHeartbeat()
         } catch (e: Exception) {
             // 过期线程的失败不许碰新一代服务：不写 lastError、不 stopSelf
             //（会把刚重开的新服务杀掉）；服务已经在停/停了，直接返回。
@@ -417,6 +606,10 @@ class MiniVpnService : VpnService() {
         lifecycle.requestStop()
         running = false
         stopSpeedThread()
+        stopHeartbeat()
+        pendingSelfRestart?.let { mainHandler.removeCallbacks(it) }
+        pendingSelfRestart = null
+        unregisterNetworkCallback()
         stopMcp()
         worker?.interrupt()
         stopTunBounded()

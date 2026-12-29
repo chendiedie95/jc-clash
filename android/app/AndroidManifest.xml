@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v2.6.0：保活引导页用 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+         跳电池优化白名单（系统弹框由用户自己点，App 只引导、不代劳）。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- v2.3.4：读 Wi-Fi SSID（SSID 自动开关、本地网络卡）要位置权限
          （安卓 10+ 拿 SSID 必须有定位权限，没给就读不到，不报错）。 -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -187,6 +190,18 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.jcclash.ACTION_TOGGLE_PROXY" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Tasker / MacroDroid / adb 自动化动作（v2.6.0）：外部应用要发广播，
+             必须 exported=true；只认上面三个 action。 -->
+        <receiver
+            android:name=".ProxyActionReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.jcclash.action.START" />
+                <action android:name="com.jcclash.action.STOP" />
+                <action android:name="com.jcclash.action.TOGGLE" />
             </intent-filter>
         </receiver>
 

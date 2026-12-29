@@ -196,12 +196,16 @@ class ConfigGen private constructor() {
             chainOverrides: Map<String, String>,
             activeDns: CustomDns.DnsSetting?,
             ruleProviders: List<Map<String, Any?>>,
-            ruleSetRules: List<String>
+            ruleSetRules: List<String>,
+            healthTolerance: Int = 50,
+            healthLazy: Boolean = true,
+            ipv6Mode: Int = 0
         ): String {
             return buildConfigFull(
                 proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
                 siteRules, extraRules, chainOverrides, activeDns,
-                ruleProviders, ruleSetRules
+                ruleProviders, ruleSetRules,
+                healthTolerance, healthLazy, ipv6Mode
             )
         }
 
@@ -249,6 +253,12 @@ class ConfigGen private constructor() {
          * ruleSetRules：RULE-SET,名字,策略 的规则行。
          * rule 模式下的 rules 顺序：自建规则（extraRules）→ 规则集
          * （ruleSetRules）→ 网站规则 → 分应用规则 → 懒人规则。
+         * 健康检查与 IPv6（v2.6.0，三个参数都有默认值，老调用方不用改）：
+         * healthTolerance：url-test 组容差（毫秒），默认 50；
+         * healthLazy：url-test 组 lazy，默认 true（组里没活跃流量时不测速，省电）；
+         * ipv6Mode：0=自动（当前行为：核心与 DNS 都不用 IPv6），
+         * 1=禁用 IPv6（同自动，写死），2=偏好 IPv4（核心可用 IPv6，
+         * DNS 只解析 A 记录，连接优先走 IPv4）。
          */
         @JvmStatic
         fun buildConfigFull(
@@ -264,7 +274,10 @@ class ConfigGen private constructor() {
             chainOverrides: Map<String, String>,
             activeDns: CustomDns.DnsSetting?,
             ruleProviders: List<Map<String, Any?>>,
-            ruleSetRules: List<String>
+            ruleSetRules: List<String>,
+            healthTolerance: Int = 50,
+            healthLazy: Boolean = true,
+            ipv6Mode: Int = 0
         ): String {
             val effectiveMode = if (mode == MODE_RULE || mode == MODE_GLOBAL || mode == MODE_DIRECT) {
                 mode
@@ -280,7 +293,9 @@ class ConfigGen private constructor() {
             cfg["mode"] = effectiveMode
             // 省内存：日志只记 warning 以上，info 级的逐连接日志不写
             cfg["log-level"] = "warning"
-            cfg["ipv6"] = false
+            // IPv6 策略（v2.6.0）：0=自动、1=禁用都关 IPv6（当前行为）；
+            // 2=偏好 IPv4 才开核心 IPv6，DNS 仍只解析 A 记录。
+            cfg["ipv6"] = ipv6Mode == 2
             cfg["external-controller"] = "127.0.0.1:$CONTROLLER_PORT"
 
             val dns = LinkedHashMap<String, Any?>()
@@ -339,13 +354,15 @@ class ConfigGen private constructor() {
             }
             cfg["proxies"] = ArrayList(tsProxies)
 
-            // 自动选择：url-test 组，每 5 分钟测一次，容差 50ms
+            // 自动选择：url-test 组，每 5 分钟测一次，容差与 lazy 走设置项
+            //（默认 50ms / lazy 开；lazy 开时组里没活跃流量就不测速，省电）。
             val auto = LinkedHashMap<String, Any?>()
             auto["name"] = AUTO_GROUP_NAME
             auto["type"] = "url-test"
             auto["url"] = DELAY_TEST_URL
             auto["interval"] = 300
-            auto["tolerance"] = 50
+            auto["tolerance"] = healthTolerance
+            auto["lazy"] = healthLazy
             auto["proxies"] = ArrayList(names)
 
             // 手动选节点：成员第一位就是“自动选择”，选它等于交给 url-test

@@ -46,6 +46,7 @@ class MoreActivity : Activity() {
     private lateinit var etCapGb: EditText
     private lateinit var etThreshold: EditText
     private lateinit var cbBoot: CheckBox
+    private lateinit var cbAutoReconnect: CheckBox
     private lateinit var cbSched: CheckBox
     private lateinit var btnSchedOn: Button
     private lateinit var btnSchedOff: Button
@@ -94,6 +95,7 @@ class MoreActivity : Activity() {
         etCapGb = findViewById(R.id.et_cap_gb)
         etThreshold = findViewById(R.id.et_threshold)
         cbBoot = findViewById(R.id.cb_boot)
+        cbAutoReconnect = findViewById(R.id.cb_auto_reconnect)
         cbSched = findViewById(R.id.cb_sched)
         btnSchedOn = findViewById(R.id.btn_sched_on)
         btnSchedOff = findViewById(R.id.btn_sched_off)
@@ -144,6 +146,9 @@ class MoreActivity : Activity() {
         findViewById<View>(R.id.btn_plus_subqr).setOnClickListener { showSubQrDialog() }
         findViewById<View>(R.id.btn_plus_bandwidth).setOnClickListener { showBandwidthDialog() }
         findViewById<View>(R.id.btn_plus_perproxy).setOnClickListener { showPerProxyDnsDialog() }
+        findViewById<View>(R.id.btn_tun_mtu).setOnClickListener { showTunMtuDialog() }
+        findViewById<View>(R.id.btn_ipv6_mode).setOnClickListener { showIpv6ModeDialog() }
+        findViewById<View>(R.id.btn_health_check).setOnClickListener { showHealthCheckDialog() }
         findViewById<View>(R.id.btn_plus_threshold).setOnClickListener { showThresholdDialog() }
         findViewById<View>(R.id.btn_plus_leak).setOnClickListener { showLeakDialog() }
         findViewById<View>(R.id.btn_plus_preset).setOnClickListener { showPresetDialog() }
@@ -546,6 +551,27 @@ class MoreActivity : Activity() {
                 if (isChecked) "已开启机自启：下次开机自动启动代理"
                 else "已关闭开机自启"
             )
+        }
+
+        // ---- 切网自动重连（v2.6.0，默认开） ----
+        cbAutoReconnect.isChecked = prefs.getBoolean("auto_reconnect_on_net_change", true)
+        cbAutoReconnect.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("auto_reconnect_on_net_change", isChecked).apply()
+            toast(
+                if (isChecked) "已开启切网自动重连：切 Wi-Fi/5G 时自动重建隧道"
+                else "已关闭切网自动重连：切网后要手动重开"
+            )
+        }
+
+        // ---- 保活引导（v2.6.0）：三件事各跳一个系统设置，App 只带路 ----
+        findViewById<View>(R.id.btn_keepalive_autostart).setOnClickListener {
+            openAutostartSettings()
+        }
+        findViewById<View>(R.id.btn_keepalive_vpn).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+        }
+        findViewById<View>(R.id.btn_keepalive_battery).setOnClickListener {
+            openBatteryOptimizationSettings()
         }
 
         // ---- 断网保护 ----
@@ -1799,6 +1825,144 @@ class MoreActivity : Activity() {
             }
             .setNegativeButton("取消", null)
             )
+    }
+
+    // ---- v2.6.0：TUN MTU / IPv6 策略 / 健康检查 ----
+
+    /** TUN MTU：自动（1400）/ 1500 / 1400 / 1280，存 tun_mtu（0=自动）。 */
+    private fun showTunMtuDialog() {
+        val options = intArrayOf(0, 1500, 1400, 1280)
+        val labels = arrayOf("自动（1400）", "1500", "1400", "1280")
+        var sel = 0
+        val cur = prefs.getInt("tun_mtu", 0)
+        for (i in options.indices) if (options[i] == cur) sel = i
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("TUN MTU")
+            .setMessage("5G/PPPoE/嵌套隧道下大 MTU 会触发 PMTU 黑洞（网页能开文字、大图视频一直转圈），降到 1400 或 1280 就好。改完重启代理生效。")
+            .setSingleChoiceItems(labels, sel) { _, which -> sel = which }
+            .setPositiveButton("保存") { _, _ ->
+                prefs.edit().putInt("tun_mtu", options[sel]).apply()
+                toast("MTU 已设为" + labels[sel] + "，重启代理生效")
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /** IPv6 策略：0=自动（当前行为，不用 IPv6）/ 1=禁用 / 2=偏好 IPv4。 */
+    private fun showIpv6ModeDialog() {
+        val labels = arrayOf(
+            "自动（当前行为：核心与 DNS 都不用 IPv6）",
+            "禁用 IPv6（IPv6 流量也吸进 TUN 丢掉，不直连泄漏）",
+            "偏好 IPv4（核心可用 IPv6，DNS 只解析 A 记录、连接优先走 IPv4）"
+        )
+        var sel = prefs.getInt("ipv6_mode", 0).coerceIn(0, 2)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("IPv6 策略")
+            .setMessage("无纯净双栈节点时，禁用或偏好 IPv4 可防止 5G 下发的原生 IPv6 绕过代理、或 AAAA 解析超时拖慢打开速度。改完重启代理生效。")
+            .setSingleChoiceItems(labels, sel) { _, which -> sel = which }
+            .setPositiveButton("保存") { _, _ ->
+                prefs.edit().putInt("ipv6_mode", sel).apply()
+                toast("IPv6 策略已保存，重启代理生效")
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /** 健康检查：容差（30/50/80/120ms）+ lazy 开关，写进 url-test 组配置。 */
+    private fun showHealthCheckDialog() {
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(48, 24, 48, 24)
+        val tolerances = intArrayOf(30, 50, 80, 120)
+        var tolIdx = 1
+        val curTol = prefs.getInt("health_tolerance", 50)
+        for (i in tolerances.indices) if (tolerances[i] == curTol) tolIdx = i
+        val tvTol = TextView(this)
+        tvTol.text = "容差：差值小于它不切换（防抖动），当前 " + tolerances[tolIdx] + "ms（点这里换）"
+        tvTol.setPadding(0, 0, 0, 24)
+        tvTol.setOnClickListener {
+            tolIdx = (tolIdx + 1) % tolerances.size
+            tvTol.text = "容差：差值小于它不切换（防抖动），当前 " + tolerances[tolIdx] + "ms（点这里换）"
+        }
+        layout.addView(tvTol)
+        val cbLazy = CheckBox(this)
+        cbLazy.text = "lazy：组里没活跃流量时不测速（省电，默认开）"
+        cbLazy.isChecked = prefs.getBoolean("health_lazy", true)
+        layout.addView(cbLazy)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("健康检查（容差/lazy）")
+            .setView(layout)
+            .setPositiveButton("保存") { _, _ ->
+                prefs.edit()
+                    .putInt("health_tolerance", tolerances[tolIdx])
+                    .putBoolean("health_lazy", cbLazy.isChecked)
+                    .apply()
+                toast("健康检查已保存，重启代理生效")
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /**
+     * 自启动管理：各家 ROM 的入口不一样，按常见机型逐个试，打不开就退到
+     * 应用信息页（自启动开关一般就在那一页上）。App 只能带路，不能代劳。
+     */
+    private fun openAutostartSettings() {
+        val candidates = listOf(
+            // 小米 / 红米
+            "com.miui.securitycenter" to
+                "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            // 华为 / 荣耀
+            "com.huawei.systemmanager" to
+                "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            // OPPO / 一加（ColorOS）
+            "com.coloros.oppoguardelf" to
+                "com.coloros.oppoguardelf.StartupAppListActivity",
+            "com.oppo.safe" to
+                "com.oppo.safe.permission.startup.StartupAppListActivity",
+            // vivo / iQOO
+            "com.iqoo.secure" to
+                "com.iqoo.secure.safeguard.PurviewTabActivity",
+            "com.vivo.permissionmanager" to
+                "com.vivo.permissionmanager.activity.PurviewTabActivity",
+            // 一加（氢 OS）
+            "com.oneplus.security" to
+                "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"
+        )
+        for ((pkg, cls) in candidates) {
+            try {
+                val i = Intent()
+                i.setClassName(pkg, cls)
+                startActivity(i)
+                return
+            } catch (ignored: Exception) {
+            }
+        }
+        // 都打不开：退到应用信息页，用户在那页找“自启动”。
+        try {
+            val i = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + packageName)
+            )
+            startActivity(i)
+        } catch (ignored: Exception) {
+            toast("打不开自启动设置，请手动去设置 → 应用 → JCGo 里找")
+        }
+    }
+
+    /** 电池优化设“不受限”：系统弹框由用户自己点，允许后锁屏也不杀服务。 */
+    private fun openBatteryOptimizationSettings() {
+        try {
+            val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            i.data = Uri.parse("package:" + packageName)
+            startActivity(i)
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (ignored: Exception) {
+                toast("打不开电池优化设置，请手动去设置 → 电池里找")
+            }
+        }
     }
 
     // ---- v2.3.4 并入：局域网同步 ----

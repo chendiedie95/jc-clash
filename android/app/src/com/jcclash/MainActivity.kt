@@ -396,7 +396,7 @@ class MainActivity : Activity() {
         )
         spAdapter.setDropDownViewResource(R.layout.spinner_item_dark)
         spInterval.adapter = spAdapter
-        val intervalHours = prefs.getInt("auto_interval_hours", 0)
+        val intervalHours = prefs.getInt("auto_interval_hours", 24)
         var intervalPos = 0
         for (i in SubUpdateScheduler.INTERVALS_HOURS.indices) {
             if (SubUpdateScheduler.INTERVALS_HOURS[i] == intervalHours) intervalPos = i
@@ -972,7 +972,7 @@ class MainActivity : Activity() {
 
     private fun maybeUpdateOnStart() {
         if (!prefs.getBoolean("auto_on_start", false)) return
-        val hours = prefs.getInt("auto_interval_hours", 0)
+        val hours = prefs.getInt("auto_interval_hours", 24)
         if (hours <= 0) return
         val url = prefs.getString("sub_url", "")
         if (url.isNullOrEmpty()) return
@@ -1881,13 +1881,16 @@ class MainActivity : Activity() {
         return DelayTester.testTcpDelay(sp.first, sp.second)
     }
 
-    /** 生成当前配置（v2.3.4 追加：网站规则 + 自建规则 + 链式代理 + 当前节点 DNS；v2.5.0 追加规则集订阅）。 */
+    /** 生成当前配置（v2.3.4 追加：网站规则 + 自建规则 + 链式代理 + 当前节点 DNS；v2.5.0 追加规则集订阅；v2.6.0 追加健康检查容差/lazy 与 IPv6 策略）。 */
     private fun buildConfigWithAll(): String {
         return ConfigGen.buildConfigWithGroups(
             proxies, mode, ensureGeoData(), adBlock, perAppRules(),
             loadCustomGroups(), loadCustomDns(),
             loadSiteRules(), loadCustomRules(), loadChainOverrides(), loadActiveDns(),
-            loadRuleSetProviders(), loadRuleSetRules()
+            loadRuleSetProviders(), loadRuleSetRules(),
+            prefs.getInt("health_tolerance", 50),
+            prefs.getBoolean("health_lazy", true),
+            prefs.getInt("ipv6_mode", 0)
         )
     }
 

@@ -385,13 +385,16 @@ echo "$RULE_ORDER"; ok $RC "规则模式五条规则按顺序（PRIVATE→广告
 
 # 27c. GEOIP 分流实测：选 A（活节点），国内 IP 直连、国外 IP 走代理
 curl -s --max-time 5 -X POST $UI/api/select -H 'Content-Type: application/json' -d '{"name":"测试节点-A"}' >/dev/null
-OUT=$(env NO_PROXY= no_proxy= curl -s --max-time 10 -o /dev/null -w "%{http_code}" -x $PROXY http://223.5.5.5/ 2>/dev/null)
+# 沙箱直连 223.5.5.5:80 偶发超时（裸 socket 复测 20 次丢 2 次，与 App 无关），重试一次
+OUT="000"
+for _try in 1 2; do OUT=$(env NO_PROXY= no_proxy= curl -s --max-time 10 -o /dev/null -w "%{http_code}" -x $PROXY http://223.5.5.5/ 2>/dev/null); [ "$OUT" = "404" ] && break; sleep 1; done
 [ "$OUT" = "404" ]; ok $? "选 A 时阿里 DNS IP 223.5.5.5 直连回 404（GEOIP,CN,DIRECT）"
 OUT=$(env NO_PROXY= no_proxy= curl -s --max-time 10 -o /dev/null -w "%{http_code}" -x $PROXY http://142.250.80.4/ 2>/dev/null)
 [ "$OUT" = "301" ]; ok $? "选 A 时谷歌 IP 142.250.80.4 走代理回 301（MATCH→PROXY）"
 # 选 B（死节点）时国内 IP 仍直连通、国外 IP 失败——证明直连不依赖节点
 curl -s --max-time 5 -X POST $UI/api/select -H 'Content-Type: application/json' -d '{"name":"测试节点-B"}' >/dev/null
-OUT=$(env NO_PROXY= no_proxy= curl -s --max-time 10 -o /dev/null -w "%{http_code}" -x $PROXY http://223.5.5.5/ 2>/dev/null)
+OUT="000"
+for _try in 1 2; do OUT=$(env NO_PROXY= no_proxy= curl -s --max-time 10 -o /dev/null -w "%{http_code}" -x $PROXY http://223.5.5.5/ 2>/dev/null); [ "$OUT" = "404" ] && break; sleep 1; done
 [ "$OUT" = "404" ]; ok $? "选死节点 B 时国内 IP 仍直连回 404"
 CODE=$(env NO_PROXY= no_proxy= curl -s --max-time 8 -o /dev/null -w "%{http_code}" -x $PROXY http://142.250.80.4/ 2>/dev/null)
 [ "$CODE" != "301" ]; ok $? "选死节点 B 时国外 IP 走代理失败（状态码 $CODE，不是 301）"
@@ -585,7 +588,7 @@ sleep 1
 
 # 27o. 界面冒烟：页面含新分区和模式说明，猫娘图标已嵌进
 PAGE=$(curl -s --max-time 5 $UI/)
-for needle in "更多功能" "连接记录" "一键诊断" "断网保护" "本软件联网记录" "自定义分流" "订阅管理" "流量与提醒" "出口信息" "懒人规则：国内网站直连" "data:image/png;base64,"; do
+for needle in "更多功能" "连接记录" "一键诊断" "断网保护" "本软件联网记录" "自定义分流" "订阅管理" "流量提醒" "出口信息" "懒人规则：国内网站直连" "data:image/png;base64,"; do
   echo "$PAGE" | grep -q "$needle"; ok $? "界面含“$needle”"
 done
 
@@ -819,7 +822,7 @@ sleep 1
 
 # 28c. 应用内更新（v2.3.1）+ 开关放最上面
 S=$(curl -s --max-time 5 $UI/api/status)
-chk "$S" '"app_version":"v2.3.8"' "状态里应用版本是 v2.3.8"
+chk "$S" '"app_version":"v2.7.1"' "状态里应用版本是 v2.7.1"
 curl -s --max-time 5 $UI/ -o /tmp/mctest-page.html
 PB=$(grep -b -o 'id="powerBtn"' /tmp/mctest-page.html | head -1 | cut -d: -f1)
 CN=$(grep -b -o 'id="curNode"' /tmp/mctest-page.html | head -1 | cut -d: -f1)
@@ -831,7 +834,7 @@ SU=$(grep -b -o 'id="subUrl"' /tmp/mctest-page.html | head -1 | cut -d: -f1)
 grep -q 'id="appUpdateBtn"' /tmp/mctest-page.html; ok $? "界面有应用更新按钮"
 grep -q 'id="appUpdateBanner"' /tmp/mctest-page.html; ok $? "界面有新版提醒横幅"
 grep -q '"/api/app-update"' "$ROOT/app/main.go"; ok $? "路由注册了 /api/app-update"
-grep -q 'appVersion      = "2.3.8"' "$ROOT/app/main.go"; ok $? "版本号是 2.3.8"
+grep -q 'appVersion      = "2.7.1"' "$ROOT/app/main.go"; ok $? "版本号是 2.7.1"
 grep -q 'id="subMenuBtn"' /tmp/mctest-page.html; ok $? "界面有订阅下拉菜单按钮"
 grep -q 'id="subMenu"' /tmp/mctest-page.html; ok $? "界面有订阅下拉菜单"
 ! grep -q 'id="protoFilter"' /tmp/mctest-page.html; ok $? "协议筛选胶囊已撤（界面上没有 protoFilter）"
@@ -942,15 +945,15 @@ chk "$S" '"game_mode":true' "状态里游戏加速 true"
 R=$(curl -s --max-time 60 -X POST $UI/api/game-mode -H 'Content-Type: application/json' -d '{"on":false}')
 chk "$R" '"ok":true' "游戏加速关闭 ok"
 chk "$R" '"game_mode":false' "游戏加速状态 false"
-# 设置页分组顺序：分流规则 → 测速方式 → 深色模式 → 音效 → 订阅管理 → 流量与提醒 → 关于
+# 设置页分组顺序（v2.7.1 新版，Clash Verge 侧边栏重构后）：健康与泄漏 → 测速方式 → 核心选择 → 订阅管理 → 分流规则 → 深色模式 → 音效 → MCP 接口
 python3 -c "
 import sys
 h = open('/tmp/mctest-page.html').read()
-titles = ['set-title\">🚦 分流规则', 'set-title\">📶 测速方式', 'set-title\">🌙 深色模式', 'set-title\">🔊 音效', 'set-title\">📋 订阅管理', 'set-title\">📊 流量与提醒', 'set-title\">ℹ️ 关于']
+titles = ['set-title\">🛡️ 健康与泄漏', 'set-title\">📶 测速方式', 'set-title\">⚙️ 核心选择', 'set-title\">📋 订阅管理', 'set-title\">🚦 分流规则', 'set-title\">🌙 深色模式', 'set-title\">🔊 音效', 'set-title\">🤖 MCP 接口']
 pos = [h.find(t) for t in titles]
 print(pos)
 sys.exit(0 if all(p >= 0 for p in pos) and pos == sorted(pos) else 1)
-"; ok $? "设置页七组顺序正确"
+"; ok $? "设置页分组顺序正确（v2.7.1 新版）"
 grep -q 'id="trafficDetailBtn"' /tmp/mctest-page.html; ok $? "界面有流量展开按钮"
 grep -q 'id="calGrid"' /tmp/mctest-page.html; ok $? "界面有流量日历"
 grep -q 'id="arAddBtn"' /tmp/mctest-page.html; ok $? "界面有应用分流添加"
@@ -968,7 +971,7 @@ chk "$S" '\"mem_mb\":' "状态里有内存 mem_mb"
 chk "$S" '\"crashed_last\":false' "状态里上次异常退出 false（正常启动）"
 P=$(curl -s --max-time 5 $UI/api/perf)
 chk "$P" '\"ok\":true' "性能接口 ok"
-chk "$P" '\"version\":\"2.3.8\"' "性能接口版本 2.3.8"
+chk "$P" '\"version\":\"2.7.1\"' "性能接口版本 2.7.1"
 chk "$P" '\"delay_workers\":' "性能接口有测速并发数"
 # 30b. 新设置回读：换肤/字号/开关动画/液态玻璃/延迟提醒/自动测速
 R=$(curl -s --max-time 5 -X POST $UI/api/settings -H 'Content-Type: application/json' -d '{"skin":"pink","font_size":"large","switch_anim":"ripple","liquid_glass":true,"dark_auto_sun":true,"latitude":30.59,"longitude":114.3,"latency_alert_enabled":true,"latency_alert_ms":500,"auto_speed_enabled":true,"auto_speed_minutes":30,"auto_speed_switch":false}')
@@ -1157,7 +1160,7 @@ R=$(curl -s --max-time 5 -X POST $UI/api/settings -H 'Content-Type: application/
 chk "$R" '"ok":true' "开 MCP 设置保存 ok"
 R=$(curl -s --max-time 5 $UI/api/mcp/status)
 chk "$R" '"ok":true' "MCP 开了，本机能查状态"
-chk "$R" '"version":"v2.3.8"' "MCP 状态里版本是 v2.3.8"
+chk "$R" '"version":"v2.7.1"' "MCP 状态里版本是 v2.7.1"
 R=$(curl -s --max-time 5 $UI/api/mcp/proxies)
 chk "$R" '测试节点-A' "MCP 查节点列表含 A"
 R=$(curl -s --max-time 5 -X POST $UI/api/settings -H 'Content-Type: application/json' -d '{"mcp_enabled":false}')
@@ -1427,7 +1430,7 @@ R=$(curl -s --max-time 5 $UI/api/rpc/methods)
 chk "$R" 'convert.encodeLinks' "RPC 方法表含 convert.encodeLinks"
 chk "$R" 'delay.test' "RPC 方法表含 delay.test"
 R=$(curl -s --max-time 5 -X POST $UI/api/rpc -H 'Content-Type: application/json' -d '{"method":"core.hello","params":{}}')
-chk "$R" '"version":"v2.3.8"' "RPC core.hello 返回 v2.3.8"
+chk "$R" '"version":"v2.7.1"' "RPC core.hello 返回 v2.7.1"
 R=$(curl -s --max-time 5 -X POST $UI/api/rpc -H 'Content-Type: application/json' -d '{"method":"mesh.status","params":{}}')
 chk "$R" '"ok":false' "RPC 未注册方法 mesh.status 报未知（不编造）"
 # 33b. 配置检查：未知键点名

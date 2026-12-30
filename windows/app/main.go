@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.7.0"
+	appVersion      = "2.7.1"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -528,6 +528,7 @@ func main() {
 	mux.HandleFunc("/api/subscriptions", apiSubscriptions)
 	mux.HandleFunc("/api/netlog", apiNetLog)
 	mux.HandleFunc("/api/connections", apiConnections)
+	mux.HandleFunc("/api/connections/", apiCloseConnection) // 2.7.1：断开单条连接
 	mux.HandleFunc("/api/favorites", apiFavorites)
 	mux.HandleFunc("/api/autostart", apiAutostart)
 	mux.HandleFunc("/api/core-update", apiCoreUpdate)

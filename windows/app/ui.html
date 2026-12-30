@@ -357,29 +357,44 @@
   .divider { margin: 22px 0 14px; }
   .card { margin-bottom: 16px; }
   .set-group { margin-bottom: 20px; }
+
+  /* 2.7.1 侧边栏分页（参考 Clash Verge 的页面结构：首页/代理/订阅/规则/连接/日志/设置） */
+  body { max-width: none; padding: 0; }
+  #sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 200px; background: var(--card); border-right: 1px solid var(--kv-border); padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; z-index: 40; }
+  #sidebar .side-logo { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: bold; padding: 4px 10px 16px; }
+  #sidebar .side-mark { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 14px; }
+  #sidebar .nav-btn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: none; color: var(--text); font-size: 15px; font-family: inherit; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+  #sidebar .nav-btn:hover { background: var(--accent-soft); }
+  #sidebar .nav-btn.active { background: var(--accent); color: #fff; font-weight: bold; }
+  #sidebar .side-foot { margin-top: auto; font-size: 12px; color: var(--muted); padding: 10px; }
+  #pageWrap { margin-left: 200px; padding: 16px 20px 40px; max-width: 680px; }
+  .page { display: none; }
+  .page.active { display: block; }
+  .page-head { font-size: 20px; font-weight: bold; margin: 6px 0 14px; }
+  @media (max-width: 760px) { #sidebar { width: 64px; } #sidebar .nav-btn span.lbl, #sidebar .side-logo span:last-child, #sidebar .side-foot { display: none; } #pageWrap { margin-left: 64px; } }
 </style>
 </head>
 <body>
+  <nav id="sidebar">
+    <div class="side-logo"><span class="side-mark">JC</span><span>Go</span></div>
+    <button class="nav-btn" id="nav-home" data-page="home">🏠 <span class="lbl">首页</span></button>
+    <button class="nav-btn" id="nav-proxies" data-page="proxies">🌐 <span class="lbl">代理</span></button>
+    <button class="nav-btn" id="nav-subs" data-page="subs">📥 <span class="lbl">订阅</span></button>
+    <button class="nav-btn" id="nav-rules" data-page="rules">🚦 <span class="lbl">规则</span></button>
+    <button class="nav-btn" id="nav-connections" data-page="connections">🔗 <span class="lbl">连接</span></button>
+    <button class="nav-btn" id="nav-logs" data-page="logs">📋 <span class="lbl">日志</span></button>
+    <button class="nav-btn" id="nav-settings" data-page="settings">⚙️ <span class="lbl">设置</span></button>
+    <div class="side-foot">JCGo · 代理客户端</div>
+  </nav>
+  <div id="pageWrap">
+    <section class="page" id="page-home">
+      <div class="page-head">首页</div>
   <div class="title-row">
     <img src="data:image/png;base64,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" alt="JCGo">
     <h1>JC<span style="color:var(--accent-text)">Go</span></h1>
     <button class="sub-plus" id="subMenuBtn" title="订阅管理">＋</button>
   </div>
   <div class="sub">订阅 · 选节点 · 开关，就这三件事</div>
-
-  <div class="alert-banner" id="trafficAlert" style="display:none"></div>
-  <div class="clip-prompt" id="clipPrompt" style="display:none">
-    <div>剪贴板里有一个订阅链接，要导入吗？</div>
-    <div class="url" id="clipUrl" style="margin:6px 0 10px"></div>
-    <button class="btn small" id="clipImportBtn">导入</button>
-    <button class="btn gray small" id="clipDismissBtn" style="margin-left:6px">不用</button>
-  </div>
-  <div class="clip-prompt" id="appUpdateBanner" style="display:none">
-    <div>发现新版 <b id="appUpdateVer"></b>，要下载更新吗？</div>
-    <div class="muted" style="margin:6px 0 10px">下载后会验 SHA256，替换前备份旧版；更新完程序会自动重启。</div>
-    <button class="btn small" id="appUpdateGoBtn">下载更新</button>
-    <button class="btn gray small" id="appUpdateLaterBtn" style="margin-left:6px">以后再说</button>
-  </div>
   <div class="card power-card">
     <div class="power-wrap">
       <span class="power-btn-wrap">
@@ -392,42 +407,6 @@
     </div>
     <div class="power-state"><span id="dot" class="status-dot"></span><b id="stateText">未开启</b></div>
   </div>
-
-  <!-- 订阅下拉菜单：点右上角“＋”从上面弹下来，主页变暗 -->
-  <div id="subDim" style="display:none"></div>
-  <div id="subMenu" style="display:none">
-    <div class="sub-menu-card">
-      <div class="row" style="margin-bottom:4px">
-        <div><b style="font-size:16px">订阅</b> <span class="muted" id="subMenuCount"></span></div>
-        <button class="sub-close" id="subMenuClose" title="关闭">×</button>
-      </div>
-      <div id="subMenuRows"></div>
-      <div id="subAddForm" style="display:none; margin-top:10px">
-        <div class="row">
-          <input type="text" id="subUrl" placeholder="粘贴 Clash 订阅链接（https://…）">
-          <button class="btn" id="importBtn">导入</button>
-        </div>
-        <div class="row" style="margin-top:8px">
-          <button class="btn gray small" id="cfImportBtn" style="flex:1">🌐 浏览器导入</button>
-        </div>
-        <div class="muted" style="margin-top:6px">有些面板订阅会被 Cloudflare 人机验证拦住（导入失败、HTTP 403）：点浏览器导入，在窗口里自己过验证，通过后自动导入。</div>
-        <div style="margin-top:10px">
-          <button class="btn gray small" id="qrBtn">从图片识别二维码导入</button>
-          <input type="file" id="qrFile" accept="image/*" style="display:none">
-          <span class="muted">选一张含订阅二维码的图片（PNG/JPEG）</span>
-        </div>
-        <div class="muted" style="margin-top:6px">订阅只走 https，http 链接会被拒绝（本地测试地址除外）。</div>
-      </div>
-      <div class="row" style="margin-top:12px">
-        <button class="btn" id="subAddBtn" style="flex:1">＋ 添加订阅</button>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn gray small" id="aggBtn" style="flex:1">聚合全部订阅</button>
-      </div>
-      <div class="muted" style="margin-top:8px">点一行切换订阅（正在用的那行是更新它）；长按一行删除。链接的账号密码不会明文显示。</div>
-    </div>
-  </div>
-
   <div class="card">
     <div class="row">
       <span style="font-size:14px"><b>TUN 模式</b> <span class="muted">（虚拟网卡，抓全部流量）</span></span>
@@ -437,7 +416,6 @@
     <div class="muted" id="tunOnHint" style="margin-top:6px; display:none">TUN 已开启，全部流量走虚拟网卡，系统代理不作改动。</div>
     <div class="err" id="errBox" style="display:none"></div>
   </div>
-
   <div class="card">
     <div class="kv"><span>当前节点</span><b id="curNode">—</b></div>
     <div class="kv"><span>模式</span><b id="curMode">规则</b></div>
@@ -460,7 +438,89 @@
       <div class="muted" style="margin-top:6px">每天上行/下行；颜色越深用得越多。只留最近 90 天。</div>
     </div>
   </div>
-
+  <div class="view-switch">
+    <button class="btn gray" id="openBentoBtn">🧩 自由拼卡片</button>
+    <button class="btn gray" id="openMapBtn">🗺️ 节点地图</button>
+    <button class="btn gray" id="openGlobeBtn">🌍 地球选节点</button>
+  </div>
+    <div class="card set-card">
+      <div class="kv"><span>今日 · 代理转发</span><b id="todayTraffic">—</b></div>
+      <div class="kv"><span>本月 · 代理转发</span><b id="monthTraffic">—</b></div>
+      <div class="kv"><span>今日 · 软件自身</span><b id="todayAppTraffic">—</b></div>
+      <div class="kv"><span>本月 · 软件自身</span><b id="monthAppTraffic">—</b></div>
+      <div class="kv"><span>月流量配额（GB）</span><input type="number" id="quotaInput" min="1" max="100000" step="1"></div>
+      <div class="kv"><span>提醒阈值（%）</span><input type="number" id="alertPctInput" min="1" max="100" step="1"></div>
+      <div class="kv"><span>流量提醒</span><label class="switch"><input type="checkbox" id="alertChk"><span class="slider"></span></label></div>
+      <div style="margin-top:10px"><button class="btn small" id="saveTrafficBtn">保存提醒设置</button>
+      <span class="muted">开关关掉表示不提醒；用到阈值时只在界面和托盘提醒，不上传。</span></div>
+      <div class="muted" style="margin-top:8px">只存本机，最多 90 天，不上传。经代理的查询也会同时计入代理转发。</div>
+      <div class="muted" id="failoverHint" style="display:none; margin-top:8px"></div>
+      <div class="muted" style="margin-top:8px">断线自动切备：已开启，节点挂了自动换到能用的，不自动切回去。订阅到期/流量提醒：已开启，到期前 3 天、剩余不到 10% 各提醒一次。订阅拉取失败：一天同一订阅最多提醒一次。</div>
+    </div>
+    <div class="card set-card">
+      <h2>🌍 出口信息</h2>
+      <div class="kv"><span>出口节点</span><b id="egNode">—</b></div>
+      <div class="kv"><span>出口 IP</span><b id="egIp">—</b></div>
+      <div class="kv"><span>国家 / 地区</span><b id="egCountry">—</b></div>
+      <div class="kv"><span>运营商</span><b id="egOrg">—</b></div>
+      <div style="margin-top:10px"><button class="btn gray small" id="egRefreshBtn">刷新</button></div>
+      <div class="muted" style="margin-top:8px">经代理查询公开接口，查不到就留空；IP 默认只显示一部分。</div>
+    </div>
+    <div class="card set-card">
+      <h2>📈 节点延迟走势</h2>
+      <div class="row" style="margin-bottom:8px; gap:8px">
+        <select id="trendNodeSel" style="flex:1"><option value="">选节点…</option></select>
+        <button class="btn gray small" id="trendBtn">看走势</button>
+      </div>
+      <div class="trend-wrap"><canvas id="trendCanvas" width="480" height="120"></canvas></div>
+      <div class="muted" style="margin-top:8px" id="trendHint">近 7 天每天平均延迟；没测过的日子是断点。数据来自测速记录，留 30 天。</div>
+    </div>
+    <div class="card set-card">
+      <h2>🗓 流量月报</h2>
+      <div id="monthlyBox"><span class="muted">还没生成过月报</span></div>
+      <div style="margin-top:10px"><button class="btn gray small" id="monthlyBtn">生成本月月报</button></div>
+      <div class="muted" style="margin-top:8px">月底自动生成一份；月报里的“当月按节点流量”只有当天数据可查，按当天近似，报告里会写明。</div>
+    </div>
+    <div class="card set-card">
+      <h2>📶 分应用流量排行</h2>
+      <div class="row" style="margin-bottom:8px">
+        <span class="muted" id="domainNote">今天按域名排的流量</span>
+        <button class="btn gray small" id="domainBtn">刷新</button>
+      </div>
+      <div id="domainList"><div class="empty">还没数据（代理开着、有流量经过才有）</div></div>
+      <div class="muted" style="margin-top:8px">按连接目标域名排行（近似版）：Windows 上经过代理的流量在系统层面全是核心进程的连接，分不到应用头上，进程级排行做不到，不编数据。</div>
+    </div>
+    <div class="card set-card">
+      <h2>⏰ 延迟超标提醒</h2>
+      <div class="kv"><span>延迟提醒</span><label class="switch"><input type="checkbox" id="laChk"><span class="slider"></span></label></div>
+      <div class="kv"><span>超过多少毫秒提醒</span><input type="number" id="laMs" min="50" max="10000" step="50"></div>
+      <div style="margin-top:10px"><button class="btn small" id="laSaveBtn">保存</button></div>
+      <div class="muted" style="margin-top:8px">每 5 分钟探一次当前节点，超了就弹 Windows 通知提醒换节点；同一节点 30 分钟内只提醒一次。</div>
+    </div>
+    <div class="card set-card">
+      <h2>⚡ 性能</h2>
+      <div class="kv"><span>启动耗时（界面就绪）</span><b id="perfStartup">—</b></div>
+      <div class="kv"><span>界面进程内存</span><b id="perfMem">—</b></div>
+      <div class="kv"><span>测速并发（自适应）</span><b id="perfWorkers">—</b></div>
+      <div class="kv"><span>上次异常退出</span><b id="perfCrash">—</b></div>
+      <div style="margin-top:10px"><button class="btn gray small" id="perfBtn">刷新</button></div>
+      <div class="muted" style="margin-top:8px">内存是沙箱/真机实测口径：界面进程堆上限 64MB，核心另有 96MB 上限；地理库只在懒人规则下加载。</div>
+    </div>
+  <div class="set-group">
+    <div class="set-title">🛡️ 健康与泄漏</div>
+    <div class="card set-card">
+      <h2>一键泄漏 / 解锁健康卡</h2>
+      <div class="row"><div style="flex:1"><div style="font-size:14px">查出口 IP、DNS 地区、IPv6 泄漏、IP 与 DNS 地区是否对得上，还能看 Google / YouTube / ChatGPT 眼里你在哪。</div></div>
+      <button class="btn small" id="leakBtn">一键检查</button></div>
+      <div id="leakResult" style="margin-top:10px"><span class="muted">还没检查过</span></div>
+      <div class="kv" style="margin-top:8px"><span>时区/语言对齐出口</span><label class="switch"><input type="checkbox" id="tzChk"><span class="slider"></span></label></div>
+      <div class="kv"><span>WebRTC 防泄漏（拦 STUN/TURN）</span><label class="switch"><input type="checkbox" id="webrtcChk"><span class="slider"></span></label></div>
+      <div class="muted" id="tzNote" style="margin-top:6px">时区/语言只按出口国家做对照展示；浏览器自身的时区/语言需在浏览器设置里改，代理改不了。</div>
+    </div>
+  </div>
+    </section>
+    <section class="page" id="page-proxies">
+      <div class="page-head">代理</div>
   <div class="card">
     <div class="row" style="margin-bottom:8px">
       <div style="font-weight:bold">节点列表 <span class="muted">（点一下切换）</span></div>
@@ -476,28 +536,231 @@
     </div>
     <div id="nodeList"><div class="empty-illu"><svg viewBox="0 0 72 72" fill="none" aria-hidden="true"><circle cx="36" cy="34" r="26" fill="#E9F1FE"/><circle cx="28" cy="30" r="4" fill="#2F7CF6"/><circle cx="44" cy="30" r="4" fill="#2F7CF6"/><path d="M28 42 Q36 48 44 42" stroke="#2F7CF6" stroke-width="2.5" stroke-linecap="round"/><path d="M18 16 L24 24 M54 16 L48 24" stroke="#2F7CF6" stroke-width="2.5" stroke-linecap="round"/><circle cx="36" cy="34" r="26" stroke="#2F7CF6" stroke-width="2" opacity=".4"/></svg><p>还没有节点，先导入订阅</p></div></div>
   </div>
-
-  <div class="card" style="text-align:center">
-    <button class="btn gray" id="quitBtn">退出程序</button>
-    <div class="muted" style="margin-top:8px">关掉浏览器窗口不会断网，程序和托盘会继续跑；要点“退出程序”才停。</div>
-  </div>
-
-  <div class="clip-prompt" id="gamePromptBanner" style="display:none">
-    <div>检测到游戏 <b id="gamePromptName"></b> 正在运行，要给它加直连规则吗？</div>
-    <div class="row" style="margin-top:8px; justify-content:flex-start">
-      <button class="btn small" id="gamePromptAddBtn">加直连规则</button>
-      <button class="btn gray small" id="gamePromptDismissBtn" style="margin-left:6px">不用</button>
+  <div class="set-group">
+    <div class="set-title">📶 测速方式</div>
+    <div class="card set-card">
+      <h2>测速设置</h2>
+      <div class="kv"><span>测速方式</span><select id="delayMethodSel">
+        <option value="auto">自动（先 TCP 直连节点，不通再用 CONNECT 补测）</option>
+        <option value="tcp">TCP（直连节点服务器测握手，不走代理）</option>
+        <option value="icmp">ICMP（系统 ping 测节点服务器，不走代理）</option>
+        <option value="connect">CONNECT（走核心拉测速地址，全程经代理）</option>
+      </select></div>
+      <div class="kv"><span>测速地址</span><select id="delayURLSel">
+        <option value="">默认 · gstatic generate_204</option>
+        <option value="https://cp.cloudflare.com/generate_204">Cloudflare generate_204</option>
+        <option value="http://captive.apple.com/hotspot-detect.html">Apple captive portal</option>
+        <option value="custom">手动输入…</option>
+      </select></div>
+      <div class="row" id="delayURLCustomRow" style="display:none; margin-top:8px">
+        <input type="text" id="delayURLInput" placeholder="https://… 测速地址">
+      </div>
+      <div class="muted" style="margin-top:6px">测速地址是 CONNECT 用的。自动模式：TCP 直连节点服务器先测（这就是你到节点的延迟，不走代理，开关没开也能测），不通再用 CONNECT 走核心补一次，两种都失败才显示“不通”。Hy2/TUIC 走 UDP，跳过 TCP 直接 CONNECT；ICMP 不进自动，只手动选（系统没 ping 或没权限时会明说“ICMP 不可用”，不编数字）。失败时会写清是哪一步失败（TCP 连不上 / 控制器连不上 / 节点拉测速地址超时 / ICMP 不通）。</div>
     </div>
   </div>
-  <div class="view-switch">
-    <button class="btn gray" id="openBentoBtn">🧩 自由拼卡片</button>
-    <button class="btn gray" id="openMapBtn">🗺️ 节点地图</button>
-    <button class="btn gray" id="openGlobeBtn">🌍 地球选节点</button>
+  <div class="set-group">
+    <div class="set-title">⚙️ 核心选择</div>
+    <div class="card set-card">
+      <div class="kv"><span>核心选择</span><select id="coreChoiceSel">
+        <option value="default">默认核心（全部协议）</option>
+        <option value="jc-core">自研核（仅 VLESS+Reality）</option>
+      </select></div>
+      <div class="muted" style="margin-top:6px">自研核只支持 VLESS+Reality 节点，其他节点在自研核模式下会置灰、点不了。默认核心支持全部协议，老用户升级后默认还是它，行为不变。</div>
+      <div class="warn" id="coreChoiceNote" style="display:none"></div>
+    </div>
   </div>
-
-  <div class="divider">更多功能</div>
-
-  <!-- 分流规则 -->
+    <div class="card set-card">
+      <h2>📊 策略组</h2>
+      <div id="proxyGroupList"><div class="empty">还没有自建策略组</div></div>
+      <div class="row" style="margin-top:8px; gap:8px; flex-wrap:wrap">
+        <input type="text" id="pgName" placeholder="组名，如 美国组" style="flex:1; min-width:120px">
+        <select id="pgType"><option value="select">手动选</option><option value="url-test">自动测速选最快</option><option value="fallback">故障转移</option><option value="load-balance">负载均衡</option></select>
+      </div>
+      <div class="row" style="margin-top:8px; gap:8px">
+        <input type="text" id="pgMembers" placeholder="成员节点名，逗号分隔" style="flex:1">
+        <button class="btn small" id="pgAddBtn">新建策略组</button>
+      </div>
+      <div class="muted" style="margin-top:8px">核心原生策略组；建好后点组名就能切过去，自动测速组会自己挑最快的节点。</div>
+    </div>
+    <div class="card set-card">
+      <h2>⏱ 定时自动测速</h2>
+      <div class="kv"><span>定时测速</span><label class="switch"><input type="checkbox" id="asChk"><span class="slider"></span></label></div>
+      <div class="kv"><span>每隔多少分钟测一次</span><input type="number" id="asMinutes" min="5" max="1440" step="5"></div>
+      <div class="kv"><span>测完自动切最快节点</span><label class="switch"><input type="checkbox" id="asSwitchChk"><span class="slider"></span></label></div>
+      <div style="margin-top:10px"><button class="btn small" id="asSaveBtn">保存</button> <span class="muted" id="asStatus">未开启</span></div>
+      <div class="muted" style="margin-top:8px">只在代理开着时跑；最快比当前快 50ms 以上才切，免得来回跳。</div>
+    </div>
+    <div class="card set-card">
+      <h2>🕐 按时间段换节点</h2>
+      <div id="tnList"><div class="empty">还没有时间段规则</div></div>
+      <div class="row" style="margin-top:8px; gap:8px; flex-wrap:wrap">
+        <input type="time" id="tnStart" value="22:00">
+        <span class="muted">到</span>
+        <input type="time" id="tnEnd" value="07:00">
+        <select id="tnNodeSel" style="flex:1"><option value="">选节点…</option></select>
+        <button class="btn small" id="tnAddBtn">添加</button>
+      </div>
+      <div class="muted" style="margin-top:8px">到点自动换节点；跨夜也行（如 22:00–07:00）。只在代理开着时换。</div>
+    </div>
+    <div class="card set-card">
+      <h2>🩺 每周节点体检</h2>
+      <div id="weeklyBox"><span class="muted">还没生成过体检报告</span></div>
+      <div style="margin-top:10px"><button class="btn gray small" id="weeklyBtn">生成本周体检</button></div>
+    </div>
+    <div class="card set-card">
+      <h2>📷 扫码分享单个节点</h2>
+      <div class="row" style="margin-bottom:8px; gap:8px">
+        <select id="qrNodeSel" style="flex:1"><option value="">选节点…</option></select>
+        <button class="btn small" id="qrGenBtn">生成二维码</button>
+      </div>
+      <div class="qr-wrap" id="qrWrap" style="display:none">
+        <img id="qrImg" alt="节点二维码">
+        <div class="muted" style="margin-top:6px" id="qrUri"></div>
+        <div style="margin-top:8px"><a class="btn small" id="qrDl" download="jcgo-node.png" href="#">保存二维码图片</a></div>
+      </div>
+      <div class="muted" style="margin-top:8px">手机扫码就能把这个节点导入别的客户端；AnyTLS/TrustTunnel 等拼不全的会明确提示不支持。</div>
+    </div>
+  <div class="set-group">
+    <div class="set-title">🧠 智能切换</div>
+    <div class="card set-card">
+      <h2>场景预设一键切</h2>
+      <div class="row" style="gap:8px">
+        <button class="btn small" data-preset="均衡" style="flex:1">均衡</button>
+        <button class="btn small" data-preset="抗封锁" style="flex:1">抗封锁</button>
+        <button class="btn small" data-preset="游戏低延迟" style="flex:1">游戏低延迟</button>
+      </div>
+      <div class="muted" style="margin-top:8px">当前预设：<b id="presetCur">—</b>；切了立刻生效，不用懂参数。</div>
+    </div>
+    <div class="card set-card">
+      <h2>按网站选节点</h2>
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <input type="text" id="snDomain" placeholder="网站，如 youtube.com">
+        <select id="snNodeSel"><option value="">选节点…</option></select>
+        <button class="btn small" id="snAddBtn">添加</button>
+      </div>
+      <div id="snList"><div class="empty">还没有按网站选节点的规则</div></div>
+      <div class="kv" style="margin-top:8px"><span>按真实传输速度切（不只是延迟）</span><label class="switch"><input type="checkbox" id="speedSwitchChk"><span class="slider"></span></label></div>
+      <div class="muted" style="margin-top:6px">按网站选的规则优先于自定义规则与内置规则；传输变慢就按实际跑出的流量搬家。</div>
+    </div>
+    <div class="card set-card">
+      <h2>按流量阈值自动切节点</h2>
+      <div class="kv"><span>开启</span><label class="switch"><input type="checkbox" id="tsChk"><span class="slider"></span></label></div>
+      <div class="kv"><span>阈值（MB/天）</span><input type="number" id="tsMb" min="0" max="100000" step="10"></div>
+      <button class="btn small" id="tsSaveBtn" style="margin-top:8px">保存</button>
+      <div class="muted" style="margin-top:6px">当前节点今天跑过阈值就自动切到延迟最低的其他节点，切了会通知一声。</div>
+    </div>
+    <div class="card set-card">
+      <h2>规则路径可视化</h2>
+      <div class="row" style="gap:8px">
+        <input type="text" id="rpHost" placeholder="填个域名或 IP，如 www.google.com">
+        <button class="btn small" id="rpBtn">为什么走这条线</button>
+      </div>
+      <div id="rpResult" style="margin-top:10px"><span class="muted">输入域名或 IP，看它按哪条规则走、最后到哪。</span></div>
+    </div>
+  </div>
+  <div class="set-group">
+    <div class="set-title">🔗 链式代理</div>
+    <div class="card set-card">
+      <h2>链式代理（机场入口 + 自建 VPS 落地）</h2>
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <input type="text" id="chainName" placeholder="链路名，如 机场+云悠">
+        <input type="text" id="chainNodes" placeholder="节点名，逗号分隔，2–8 个，顺序即链路顺序">
+      </div>
+      <div class="row" style="gap:8px"><button class="btn small" id="chainAddBtn">新建链路</button><span class="muted" id="chainHint">流量顺序：入口 → … → 出口</span></div>
+      <div id="chainList" style="margin-top:10px"><div class="empty">还没有链路</div></div>
+      <div class="muted" style="margin-top:6px">链路延迟是各节点延迟之和（约数）；启用链路会重写配置，出口是链里最后一个节点。</div>
+    </div>
+  </div>
+  <div class="set-group">
+    <div class="set-title">📡 测速与带宽</div>
+    <div class="card set-card">
+      <h2>内置带宽测试</h2>
+      <div class="row"><div style="flex:1"><div style="font-size:14px">走当前代理实测下载/上传吞吐（真 iperf3，TCP 与 UDP 都支持）。</div><div class="muted" style="margin-top:4px">iperf3 从官方源码自己编译，按需下载、验过哈希才用，不嵌进安装包；测的是当前节点的真实带宽。</div></div>
+      <button class="btn small" id="bwBtn">开始测带宽</button></div>
+      <div id="bwResult" style="margin-top:10px"><span class="muted">还没测过</span></div>
+    </div>
+    <div class="card set-card">
+      <h2>测速历史（留 30 天）</h2>
+      <div class="row" style="gap:8px"><select id="dhNodeSel" style="flex:1"><option value="">全部节点</option></select>
+      <button class="btn gray small" id="dhBtn">查看</button></div>
+      <div id="dhList" style="margin-top:10px"><span class="muted">测一次留档，不用反复测；60 秒内直接读缓存。</span></div>
+    </div>
+  </div>
+  <div class="set-group">
+    <div class="set-title">🗒️ 节点备注与故障转移</div>
+    <div class="card set-card">
+      <h2>节点备注 / 搜索 / 故障转移优先级</h2>
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <input type="text" id="nodeSearch" placeholder="搜节点（名字/备注），如 圣何塞">
+      </div>
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <select id="noteNodeSel" style="flex:1"><option value="">选节点…</option></select>
+        <input type="text" id="noteText" placeholder="备注，最多 200 字">
+        <button class="btn small" id="noteSaveBtn">保存备注</button>
+      </div>
+      <div id="noteList"><span class="muted">还没有备注</span></div>
+      <div class="muted" style="margin-top:6px">故障转移优先级在节点列表里拖动排序（置顶的最先当备选）；协议不同优先（VLESS 不通自动试 Hy2）。</div>
+    </div>
+  </div>
+    </section>
+    <section class="page" id="page-subs">
+      <div class="page-head">订阅</div>
+  <div class="set-group">
+    <div class="set-title">📋 订阅管理</div>
+    <div class="card set-card">
+      <div class="row" style="margin-bottom:8px">
+        <span style="font-size:14px"><b>订阅</b></span>
+        <button class="btn small" id="openSubMenuBtn">管理订阅</button>
+      </div>
+      <div class="kv"><span>自动更新间隔</span>
+        <select id="autoHours">
+          <option value="0">关闭</option>
+          <option value="6">每 6 小时</option>
+          <option value="12">每 12 小时</option>
+          <option value="24">每 24 小时</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label style="font-size:14px"><input type="checkbox" id="updateOnStart"> 启动时更新一次</label>
+        <button class="btn" id="saveSettingsBtn" data-i18n="save">保存设置</button>
+      </div>
+      <div class="muted" style="margin-top:8px">上次更新：<span id="lastUpdated">—</span></div>
+    </div>
+  </div>
+  <div class="set-group">
+    <div class="set-title">📦 订阅进阶</div>
+    <div class="card set-card">
+      <h2>订阅合并 / 过滤 / 重写</h2>
+      <input type="text" id="mergeUrls" placeholder="订阅地址，每行一条" style="width:100%; margin-bottom:8px">
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <input type="text" id="mergeProto" placeholder="只留协议，如 vless,hysteria2（空=全留）">
+        <input type="text" id="mergePrefix" placeholder="改名前缀（空=不改）">
+      </div>
+      <button class="btn small" id="mergeBtn">合并预览</button>
+      <div id="mergeResult" style="margin-top:10px"><span class="muted">多条订阅合成一条干净的，还能按协议/地区过滤；预览后确认再替换。</span></div>
+    </div>
+    <div class="card set-card">
+      <h2>订阅更新差异预览</h2>
+      <div id="subDiffBox"><span class="muted">上次更新没有差异记录</span></div>
+      <div class="muted" style="margin-top:6px">更新失败不丢配置：失败时自动用旧配置恢复，差异里会记“更新失败，仍用旧配置”。</div>
+    </div>
+    <div class="card set-card">
+      <h2>订阅分享成二维码</h2>
+      <div class="row"><div style="flex:1"><div style="font-size:14px">把整个订阅生成二维码，手机扫码就能导。</div></div>
+      <button class="btn small" id="qrSubBtn">生成订阅二维码</button></div>
+      <div id="qrSubWrap" style="display:none; margin-top:10px; text-align:center"><img id="qrSubImg" style="max-width:220px; border-radius:12px"></div>
+    </div>
+    <div class="card set-card">
+      <h2>规则订阅（数据源 + lite 版）</h2>
+      <div class="kv"><span>数据源</span><select id="geoSrcSel"><option value="meta">MetaCubeX/meta-rules-dat（默认）</option><option value="loyalsoldier">Loyalsoldier/v2ray-rules-dat</option></select></div>
+      <div class="kv"><span>lite 版（只下 geoip，不用 GEOSITE，给老机器省内存）</span><label class="switch"><input type="checkbox" id="geoLiteChk"><span class="slider"></span></label></div>
+      <button class="btn small" id="geoSrcSaveBtn" style="margin-top:8px">保存并更新规则订阅</button>
+      <div class="muted" style="margin-top:6px">lite 下广告拦截不可用（它依赖 GEOSITE）；lite 不是把 geosite 截成“仅 CN/JP”，是不下 geosite、不用 GEOSITE 规则的轻量做法。</div>
+    </div>
+  </div>
+    </section>
+    <section class="page" id="page-rules">
+      <div class="page-head">规则</div>
   <div class="set-group">
     <div class="set-title">🚦 分流规则</div>
     <div class="card set-card">
@@ -584,45 +847,106 @@
       <div class="muted" style="margin-top:8px">订阅是远程规则列表（RULE-SET），每天自动更新一次；更新完立即生效。上面加规则时选类型“规则集”就能引用订阅。</div>
     </div>
   </div>
-
-  <!-- 测速方式 -->
-  <div class="set-group">
-    <div class="set-title">📶 测速方式</div>
     <div class="card set-card">
-      <h2>测速设置</h2>
-      <div class="kv"><span>测速方式</span><select id="delayMethodSel">
-        <option value="auto">自动（先 TCP 直连节点，不通再用 CONNECT 补测）</option>
-        <option value="tcp">TCP（直连节点服务器测握手，不走代理）</option>
-        <option value="icmp">ICMP（系统 ping 测节点服务器，不走代理）</option>
-        <option value="connect">CONNECT（走核心拉测速地址，全程经代理）</option>
-      </select></div>
-      <div class="kv"><span>测速地址</span><select id="delayURLSel">
-        <option value="">默认 · gstatic generate_204</option>
-        <option value="https://cp.cloudflare.com/generate_204">Cloudflare generate_204</option>
-        <option value="http://captive.apple.com/hotspot-detect.html">Apple captive portal</option>
-        <option value="custom">手动输入…</option>
-      </select></div>
-      <div class="row" id="delayURLCustomRow" style="display:none; margin-top:8px">
-        <input type="text" id="delayURLInput" placeholder="https://… 测速地址">
+      <h2>🌍 规则订阅更新</h2>
+      <div class="kv"><span>每周自动更新规则库</span><label class="switch"><input type="checkbox" id="geoAutoChk"><span class="slider"></span></label></div>
+      <div class="kv"><span>上次更新</span><b id="geoUpdated">—</b></div>
+      <div style="margin-top:10px"><button class="btn small" id="geoUpdateBtn">立即更新</button></div>
+      <div class="muted" style="margin-top:8px">更新 geosite/geoip（分流数据库），来源与内置库一致；规则模式下更新完会自动重启核心生效。</div>
+    </div>
+  <div class="set-group">
+    <div class="set-title">🎮 游戏提示</div>
+    <div class="card set-card">
+      <h2>游戏启动时提示加直连规则</h2>
+      <div class="kv"><span>开启检测</span><label class="switch"><input type="checkbox" id="gwChk"><span class="slider"></span></label></div>
+      <div class="muted" style="margin-top:6px">打开游戏就问要不要加直连；点了才加，不自动加。当前提示：<b id="gwPrompt">无</b></div>
+    </div>
+  </div>
+    </section>
+    <section class="page" id="page-connections">
+      <div class="page-head">连接</div>
+    <div class="card set-card">
+      <h2>🛡 断网保护</h2>
+      <div class="row">
+        <div>
+          <div style="font-size:14px"><b>代理意外断开时直接断网</b></div>
+          <div class="muted" style="margin-top:4px">默认关闭。打开后，核心意外退出会先把系统代理指到死端口再重启，不裸奔；TUN 模式下只能靠重启恢复。</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="killSwitch"><span class="slider"></span></label>
       </div>
-      <div class="muted" style="margin-top:6px">测速地址是 CONNECT 用的。自动模式：TCP 直连节点服务器先测（这就是你到节点的延迟，不走代理，开关没开也能测），不通再用 CONNECT 走核心补一次，两种都失败才显示“不通”。Hy2/TUIC 走 UDP，跳过 TCP 直接 CONNECT；ICMP 不进自动，只手动选（系统没 ping 或没权限时会明说“ICMP 不可用”，不编数字）。失败时会写清是哪一步失败（TCP 连不上 / 控制器连不上 / 节点拉测速地址超时 / ICMP 不通）。</div>
+      <div class="warn" id="killDeadHint" style="display:none">断网保护正在生效（代理已断开，系统代理指到了死端口）。</div>
     </div>
-  </div>
-
-  <!-- 核心选择（2b 步骤 ③） -->
-  <div class="set-group">
-    <div class="set-title">⚙️ 核心选择</div>
     <div class="card set-card">
-      <div class="kv"><span>核心选择</span><select id="coreChoiceSel">
-        <option value="default">默认核心（全部协议）</option>
-        <option value="jc-core">自研核（仅 VLESS+Reality）</option>
-      </select></div>
-      <div class="muted" style="margin-top:6px">自研核只支持 VLESS+Reality 节点，其他节点在自研核模式下会置灰、点不了。默认核心支持全部协议，老用户升级后默认还是它，行为不变。</div>
-      <div class="warn" id="coreChoiceNote" style="display:none"></div>
+      <h2>📡 本软件联网记录</h2>
+      <div id="netLogList"><div class="empty">还没有联网记录</div></div>
+      <div class="muted" style="margin-top:8px">只允许白名单地址：订阅更新、出口查询、诊断、真活检测、应用更新、核心更新。Geo 数据库随程序打包，不联网下载。</div>
+      <div class="err" id="netAlert" style="display:none"></div>
+    </div>
+    <div class="card set-card">
+      <h2>🔗 连接记录</h2>
+      <div class="row" style="margin-bottom:8px">
+        <span class="muted" id="connCount">代理未开启</span>
+        <button class="btn gray small" id="connRefreshBtn">刷新</button>
+        <button class="btn gray small" id="connCloseAllBtn">全部断开</button>
+      </div>
+      <div class="tbl-wrap">
+        <table class="conn">
+          <thead><tr><th>目标</th><th>规则</th><th>节点</th><th>速度</th><th>已传</th><th>持续</th><th>操作</th></tr></thead>
+          <tbody id="connBody"><tr><td colspan="7" class="empty">暂无连接</td></tr></tbody>
+        </table>
+      </div>
+      <div class="muted" style="margin-top:8px">只存本机内存，代理关了就清空，不写盘、不上传。</div>
+    </div>
+    </section>
+    <section class="page" id="page-logs">
+      <div class="page-head">日志</div>
+    <div class="card set-card">
+      <h2>🩺 一键诊断</h2>
+      <div class="row" style="margin-bottom:8px">
+        <span class="muted">连通性、流媒体、泄漏、下载测速一次跑完</span>
+        <button class="btn small" id="diagBtn">开始诊断</button>
+      </div>
+      <div id="diagList"><span class="muted">还没跑过诊断</span></div>
+      <div style="margin-top:10px"><button class="btn gray small" id="diagExportBtn" disabled>导出诊断日志</button></div>
+    </div>
+    <div class="card set-card">
+      <h2>🧰 诊断包</h2>
+      <div class="row" style="margin-bottom:8px">
+        <span class="muted">日志、配置、测速结果打一个包</span>
+        <button class="btn small" id="diagPackBtn">导出诊断包</button>
+      </div>
+      <div class="muted">包里有节点配置，只发给自己或信任的人，别发给陌生人。</div>
+    </div>
+  <div class="set-group">
+    <div class="set-title">📋 日志与性能</div>
+    <div class="card set-card">
+      <h2>内存数字（拿数字说话）</h2>
+      <div class="kv"><span>界面进程</span><b id="perfUi">—</b></div>
+      <div class="kv"><span>核心进程</span><b id="perfCore">—</b></div>
+      <div class="kv"><span>合计 / 目标 100MB</span><b id="perfTotal">—</b></div>
+      <div class="kv"><span>启动耗时</span><b id="perfStart">—</b></div>
+      <div class="muted" id="perfNote" style="margin-top:6px"></div>
+      <button class="btn gray small" id="perf2Btn" style="margin-top:8px">刷新</button>
+    </div>
+    <div class="card set-card">
+      <h2>日志面板</h2>
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <select id="logLevel"><option value="">全部</option><option value="error">失败/错误</option><option value="warn">警告</option></select>
+        <input type="text" id="logQ" placeholder="关键词筛选">
+        <button class="btn small" id="logBtn">查看</button>
+        <a class="btn gray small" id="logExport" href="/api/logs?export=1" target="_blank">导出</a>
+        <label class="muted" style="white-space:nowrap"><input type="checkbox" id="logFollowChk" checked> 自动滚动</label>
+      </div>
+      <div id="logList" style="max-height:240px; overflow-y:auto; font-size:12px; line-height:1.6"><span class="muted">还没加载日志</span></div>
     </div>
   </div>
-
-  <!-- 深色模式 -->
+    </section>
+    <section class="page" id="page-settings">
+      <div class="page-head">设置</div>
+  <div class="card" style="text-align:center">
+    <button class="btn gray" id="quitBtn">退出程序</button>
+    <div class="muted" style="margin-top:8px">关掉浏览器窗口不会断网，程序和托盘会继续跑；要点“退出程序”才停。</div>
+  </div>
   <div class="set-group">
     <div class="set-title">🌙 深色模式</div>
     <div class="card set-card">
@@ -635,8 +959,6 @@
       <div class="muted" style="margin-top:8px" id="autostartHint">开机自启只在 Windows 上支持（注册表启动项，默认关闭）。</div>
     </div>
   </div>
-
-  <!-- 语言（v2.3.7） -->
   <div class="set-group">
     <div class="set-title">🌐 <span data-i18n="language">语言</span></div>
     <div class="card set-card">
@@ -650,8 +972,6 @@
       <div class="muted" style="margin-top:8px" data-i18n="language_hint">默认跟随系统语言（中文/英文/日语/西班牙语，其他语言默认显示中文）；手动选了就按手动的来，下次打开还是这个。</div>
     </div>
   </div>
-
-  <!-- 音效 -->
   <div class="set-group">
     <div class="set-title">🔊 音效</div>
     <div class="card set-card">
@@ -659,32 +979,6 @@
       <div class="muted">开/关代理时播一段提示音；跟系统静音走，静音时不播。</div>
     </div>
   </div>
-
-  <!-- 订阅管理 -->
-  <div class="set-group">
-    <div class="set-title">📋 订阅管理</div>
-    <div class="card set-card">
-      <div class="row" style="margin-bottom:8px">
-        <span style="font-size:14px"><b>订阅</b></span>
-        <button class="btn small" id="openSubMenuBtn">管理订阅</button>
-      </div>
-      <div class="kv"><span>自动更新间隔</span>
-        <select id="autoHours">
-          <option value="0">关闭</option>
-          <option value="6">每 6 小时</option>
-          <option value="12">每 12 小时</option>
-          <option value="24">每 24 小时</option>
-        </select>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <label style="font-size:14px"><input type="checkbox" id="updateOnStart"> 启动时更新一次</label>
-        <button class="btn" id="saveSettingsBtn" data-i18n="save">保存设置</button>
-      </div>
-      <div class="muted" style="margin-top:8px">上次更新：<span id="lastUpdated">—</span></div>
-    </div>
-  </div>
-
-  <!-- MITM 抓包与重写（v2.3.7 第 9 项） -->
   <div class="set-group">
     <div class="set-title">🔍 <span data-i18n="mitm_title">MITM 抓包与重写</span></div>
     <div class="card set-card">
@@ -712,8 +1006,6 @@
       <div class="muted" style="margin-top:6px">只解析 Surge / QuanX / Stash 模块格式；脚本只解析不执行；解析失败的模块不能启用。</div>
     </div>
   </div>
-
-  <!-- 组网（Tailscale）（v2.3.7 第 8 项） -->
   <div class="set-group">
     <div class="set-title">🕸️ <span data-i18n="mesh_title">组网（Tailscale）</span></div>
     <div class="card set-card">
@@ -741,24 +1033,6 @@
       <div class="muted" style="margin-top:6px">helper 还没发布时首次启用会下载失败，这是正常的：发版后 release 里才有这个文件。代理与组网并行跑，组网只管 tailnet 内的连通。</div>
     </div>
   </div>
-
-  <!-- 流量与提醒 -->
-  <div class="set-group">
-    <div class="set-title">📊 流量与提醒</div>
-    <div class="card set-card">
-      <div class="kv"><span>今日 · 代理转发</span><b id="todayTraffic">—</b></div>
-      <div class="kv"><span>本月 · 代理转发</span><b id="monthTraffic">—</b></div>
-      <div class="kv"><span>今日 · 软件自身</span><b id="todayAppTraffic">—</b></div>
-      <div class="kv"><span>本月 · 软件自身</span><b id="monthAppTraffic">—</b></div>
-      <div class="kv"><span>月流量配额（GB）</span><input type="number" id="quotaInput" min="1" max="100000" step="1"></div>
-      <div class="kv"><span>提醒阈值（%）</span><input type="number" id="alertPctInput" min="1" max="100" step="1"></div>
-      <div class="kv"><span>流量提醒</span><label class="switch"><input type="checkbox" id="alertChk"><span class="slider"></span></label></div>
-      <div style="margin-top:10px"><button class="btn small" id="saveTrafficBtn">保存提醒设置</button>
-      <span class="muted">开关关掉表示不提醒；用到阈值时只在界面和托盘提醒，不上传。</span></div>
-      <div class="muted" style="margin-top:8px">只存本机，最多 90 天，不上传。经代理的查询也会同时计入代理转发。</div>
-      <div class="muted" id="failoverHint" style="display:none; margin-top:8px"></div>
-      <div class="muted" style="margin-top:8px">断线自动切备：已开启，节点挂了自动换到能用的，不自动切回去。订阅到期/流量提醒：已开启，到期前 3 天、剩余不到 10% 各提醒一次。订阅拉取失败：一天同一订阅最多提醒一次。</div>
-    </div>
     <div class="card set-card">
       <h2>⏰ 定时开关</h2>
       <div class="kv"><span>定时开关</span><label class="switch"><input type="checkbox" id="schedChk"><span class="slider"></span></label></div>
@@ -767,17 +1041,6 @@
       <div style="margin-top:10px"><button class="btn small" id="saveSchedBtn">保存定时设置</button>
       <span class="muted" id="schedStatus">未开启</span></div>
       <div class="muted" style="margin-top:8px">到点自动开、到点自动关；跨夜也行（比如 22:00 开、07:00 关）。手动开关后，到下一个时间点定时会再接管。</div>
-    </div>
-    <div class="card set-card">
-      <h2>🛡 断网保护</h2>
-      <div class="row">
-        <div>
-          <div style="font-size:14px"><b>代理意外断开时直接断网</b></div>
-          <div class="muted" style="margin-top:4px">默认关闭。打开后，核心意外退出会先把系统代理指到死端口再重启，不裸奔；TUN 模式下只能靠重启恢复。</div>
-        </div>
-        <label class="switch"><input type="checkbox" id="killSwitch"><span class="slider"></span></label>
-      </div>
-      <div class="warn" id="killDeadHint" style="display:none">断网保护正在生效（代理已断开，系统代理指到了死端口）。</div>
     </div>
     <div class="card set-card">
       <h2>📊 匿名使用统计</h2>
@@ -789,11 +1052,6 @@
         <label class="switch"><input type="checkbox" id="usageStatsChk"><span class="slider"></span></label>
       </div>
     </div>
-  </div>
-
-  <!-- 关于 -->
-  <div class="set-group">
-    <div class="set-title">ℹ️ 关于</div>
     <div class="card set-card">
       <div class="kv"><span>当前版本</span><b id="appCur" style="cursor:pointer; user-select:none; -webkit-user-select:none">—</b></div>
       <div class="kv"><span>最新版本</span><b id="appLatest">—</b></div>
@@ -830,81 +1088,6 @@
       <div class="muted" style="margin-top:8px">有新版时先提醒，点了才下载；下载后验官方哈希（与核心验真同一套），新核心起不来自动回滚旧版。</div>
     </div>
     <div class="card set-card">
-      <h2>🌍 出口信息</h2>
-      <div class="kv"><span>出口节点</span><b id="egNode">—</b></div>
-      <div class="kv"><span>出口 IP</span><b id="egIp">—</b></div>
-      <div class="kv"><span>国家 / 地区</span><b id="egCountry">—</b></div>
-      <div class="kv"><span>运营商</span><b id="egOrg">—</b></div>
-      <div style="margin-top:10px"><button class="btn gray small" id="egRefreshBtn">刷新</button></div>
-      <div class="muted" style="margin-top:8px">经代理查询公开接口，查不到就留空；IP 默认只显示一部分。</div>
-    </div>
-    <div class="card set-card">
-      <h2>🩺 一键诊断</h2>
-      <div class="row" style="margin-bottom:8px">
-        <span class="muted">连通性、流媒体、泄漏、下载测速一次跑完</span>
-        <button class="btn small" id="diagBtn">开始诊断</button>
-      </div>
-      <div id="diagList"><span class="muted">还没跑过诊断</span></div>
-      <div style="margin-top:10px"><button class="btn gray small" id="diagExportBtn" disabled>导出诊断日志</button></div>
-    </div>
-    <div class="card set-card">
-      <h2>📡 本软件联网记录</h2>
-      <div id="netLogList"><div class="empty">还没有联网记录</div></div>
-      <div class="muted" style="margin-top:8px">只允许白名单地址：订阅更新、出口查询、诊断、真活检测、应用更新、核心更新。Geo 数据库随程序打包，不联网下载。</div>
-      <div class="err" id="netAlert" style="display:none"></div>
-    </div>
-    <div class="card set-card">
-      <h2>🔗 连接记录</h2>
-      <div class="row" style="margin-bottom:8px">
-        <span class="muted" id="connCount">代理未开启</span>
-        <button class="btn gray small" id="connRefreshBtn">刷新</button>
-      </div>
-      <div class="tbl-wrap">
-        <table class="conn">
-          <thead><tr><th>目标</th><th>规则</th><th>节点</th><th>速度</th><th>已传</th><th>持续</th></tr></thead>
-          <tbody id="connBody"><tr><td colspan="6" class="empty">暂无连接</td></tr></tbody>
-        </table>
-      </div>
-      <div class="muted" style="margin-top:8px">只存本机内存，代理关了就清空，不写盘、不上传。</div>
-    </div>
-    <div class="card set-card">
-      <h2>📊 策略组</h2>
-      <div id="proxyGroupList"><div class="empty">还没有自建策略组</div></div>
-      <div class="row" style="margin-top:8px; gap:8px; flex-wrap:wrap">
-        <input type="text" id="pgName" placeholder="组名，如 美国组" style="flex:1; min-width:120px">
-        <select id="pgType"><option value="select">手动选</option><option value="url-test">自动测速选最快</option><option value="fallback">故障转移</option><option value="load-balance">负载均衡</option></select>
-      </div>
-      <div class="row" style="margin-top:8px; gap:8px">
-        <input type="text" id="pgMembers" placeholder="成员节点名，逗号分隔" style="flex:1">
-        <button class="btn small" id="pgAddBtn">新建策略组</button>
-      </div>
-      <div class="muted" style="margin-top:8px">核心原生策略组；建好后点组名就能切过去，自动测速组会自己挑最快的节点。</div>
-    </div>
-    <div class="card set-card">
-      <h2>⏱ 定时自动测速</h2>
-      <div class="kv"><span>定时测速</span><label class="switch"><input type="checkbox" id="asChk"><span class="slider"></span></label></div>
-      <div class="kv"><span>每隔多少分钟测一次</span><input type="number" id="asMinutes" min="5" max="1440" step="5"></div>
-      <div class="kv"><span>测完自动切最快节点</span><label class="switch"><input type="checkbox" id="asSwitchChk"><span class="slider"></span></label></div>
-      <div style="margin-top:10px"><button class="btn small" id="asSaveBtn">保存</button> <span class="muted" id="asStatus">未开启</span></div>
-      <div class="muted" style="margin-top:8px">只在代理开着时跑；最快比当前快 50ms 以上才切，免得来回跳。</div>
-    </div>
-    <div class="card set-card">
-      <h2>📈 节点延迟走势</h2>
-      <div class="row" style="margin-bottom:8px; gap:8px">
-        <select id="trendNodeSel" style="flex:1"><option value="">选节点…</option></select>
-        <button class="btn gray small" id="trendBtn">看走势</button>
-      </div>
-      <div class="trend-wrap"><canvas id="trendCanvas" width="480" height="120"></canvas></div>
-      <div class="muted" style="margin-top:8px" id="trendHint">近 7 天每天平均延迟；没测过的日子是断点。数据来自测速记录，留 30 天。</div>
-    </div>
-    <div class="card set-card">
-      <h2>🌍 规则订阅更新</h2>
-      <div class="kv"><span>每周自动更新规则库</span><label class="switch"><input type="checkbox" id="geoAutoChk"><span class="slider"></span></label></div>
-      <div class="kv"><span>上次更新</span><b id="geoUpdated">—</b></div>
-      <div style="margin-top:10px"><button class="btn small" id="geoUpdateBtn">立即更新</button></div>
-      <div class="muted" style="margin-top:8px">更新 geosite/geoip（分流数据库），来源与内置库一致；规则模式下更新完会自动重启核心生效。</div>
-    </div>
-    <div class="card set-card">
       <h2>☁️ 配置云同步</h2>
       <div class="kv"><span>WebDAV 地址</span><input type="text" id="davUrl" placeholder="https://…/dav/" style="flex:1"></div>
       <div class="kv"><span>账号</span><input type="text" id="davUser" placeholder="WebDAV 账号" style="flex:1"></div>
@@ -916,37 +1099,6 @@
       <div class="muted" style="margin-top:8px">同步订阅 + 设置；整包用同步密码加密，换机器输同一密码就能恢复。注意：本机一键备份用的 key 是每台机器随机生成的，跨机器恢复不了；云同步不走那个 key，走你设的同步密码。同步密码丢了云端备份解不开。</div>
     </div>
     <div class="card set-card">
-      <h2>🕐 按时间段换节点</h2>
-      <div id="tnList"><div class="empty">还没有时间段规则</div></div>
-      <div class="row" style="margin-top:8px; gap:8px; flex-wrap:wrap">
-        <input type="time" id="tnStart" value="22:00">
-        <span class="muted">到</span>
-        <input type="time" id="tnEnd" value="07:00">
-        <select id="tnNodeSel" style="flex:1"><option value="">选节点…</option></select>
-        <button class="btn small" id="tnAddBtn">添加</button>
-      </div>
-      <div class="muted" style="margin-top:8px">到点自动换节点；跨夜也行（如 22:00–07:00）。只在代理开着时换。</div>
-    </div>
-    <div class="card set-card">
-      <h2>🧰 诊断包</h2>
-      <div class="row" style="margin-bottom:8px">
-        <span class="muted">日志、配置、测速结果打一个包</span>
-        <button class="btn small" id="diagPackBtn">导出诊断包</button>
-      </div>
-      <div class="muted">包里有节点配置，只发给自己或信任的人，别发给陌生人。</div>
-    </div>
-    <div class="card set-card">
-      <h2>🩺 每周节点体检</h2>
-      <div id="weeklyBox"><span class="muted">还没生成过体检报告</span></div>
-      <div style="margin-top:10px"><button class="btn gray small" id="weeklyBtn">生成本周体检</button></div>
-    </div>
-    <div class="card set-card">
-      <h2>🗓 流量月报</h2>
-      <div id="monthlyBox"><span class="muted">还没生成过月报</span></div>
-      <div style="margin-top:10px"><button class="btn gray small" id="monthlyBtn">生成本月月报</button></div>
-      <div class="muted" style="margin-top:8px">月底自动生成一份；月报里的“当月按节点流量”只有当天数据可查，按当天近似，报告里会写明。</div>
-    </div>
-    <div class="card set-card">
       <h2>🖥 桌面快捷方式</h2>
       <div class="row" style="margin-bottom:8px">
         <span class="muted">桌面上放一个 JCGo 快捷方式，双击启动</span>
@@ -955,41 +1107,12 @@
       <div class="muted">托盘菜单里也能快捷换节点（不用打开界面）；锁屏小组件 Windows 上没有，不做。</div>
     </div>
     <div class="card set-card">
-      <h2>📶 分应用流量排行</h2>
-      <div class="row" style="margin-bottom:8px">
-        <span class="muted" id="domainNote">今天按域名排的流量</span>
-        <button class="btn gray small" id="domainBtn">刷新</button>
-      </div>
-      <div id="domainList"><div class="empty">还没数据（代理开着、有流量经过才有）</div></div>
-      <div class="muted" style="margin-top:8px">按连接目标域名排行（近似版）：Windows 上经过代理的流量在系统层面全是核心进程的连接，分不到应用头上，进程级排行做不到，不编数据。</div>
-    </div>
-    <div class="card set-card">
-      <h2>📷 扫码分享单个节点</h2>
-      <div class="row" style="margin-bottom:8px; gap:8px">
-        <select id="qrNodeSel" style="flex:1"><option value="">选节点…</option></select>
-        <button class="btn small" id="qrGenBtn">生成二维码</button>
-      </div>
-      <div class="qr-wrap" id="qrWrap" style="display:none">
-        <img id="qrImg" alt="节点二维码">
-        <div class="muted" style="margin-top:6px" id="qrUri"></div>
-        <div style="margin-top:8px"><a class="btn small" id="qrDl" download="jcgo-node.png" href="#">保存二维码图片</a></div>
-      </div>
-      <div class="muted" style="margin-top:8px">手机扫码就能把这个节点导入别的客户端；AnyTLS/TrustTunnel 等拼不全的会明确提示不支持。</div>
-    </div>
-    <div class="card set-card">
       <h2>🌐 自定义 DNS</h2>
       <div class="kv"><span>自定义 DNS</span><label class="switch"><input type="checkbox" id="dnsChk"><span class="slider"></span></label></div>
       <div class="kv"><span>类型</span><select id="dnsModeSel"><option value="plain">普通 IP</option><option value="doh">DoH</option><option value="dot">DoT</option></select></div>
       <div style="margin-top:8px"><textarea id="dnsServers" rows="2" placeholder="一行一个，如 223.5.5.5，或 https://dns.alidns.com/dns-query"></textarea></div>
       <div style="margin-top:10px"><button class="btn small" id="dnsSaveBtn">保存 DNS 设置</button></div>
       <div class="muted" style="margin-top:8px">保存后重写配置并重启核心才生效；不填就用默认（阿里 + 谷歌）。</div>
-    </div>
-    <div class="card set-card">
-      <h2>⏰ 延迟超标提醒</h2>
-      <div class="kv"><span>延迟提醒</span><label class="switch"><input type="checkbox" id="laChk"><span class="slider"></span></label></div>
-      <div class="kv"><span>超过多少毫秒提醒</span><input type="number" id="laMs" min="50" max="10000" step="50"></div>
-      <div style="margin-top:10px"><button class="btn small" id="laSaveBtn">保存</button></div>
-      <div class="muted" style="margin-top:8px">每 5 分钟探一次当前节点，超了就弹 Windows 通知提醒换节点；同一节点 30 分钟内只提醒一次。</div>
     </div>
     <div class="card set-card">
       <h2>🎨 外观</h2>
@@ -1003,142 +1126,6 @@
       <div class="kv"><span>经纬度（算日出日落用）</span><span><input type="number" id="latInput" step="0.01" style="width:80px">，<input type="number" id="lngInput" step="0.01" style="width:80px"></span></div>
       <div class="muted" style="margin-top:4px">默认武汉（30.59，114.30）；天黑自动切深色，天亮切回来（只在深色模式设为“跟随系统”时生效）。</div>
     </div>
-    <div class="card set-card">
-      <h2>⚡ 性能</h2>
-      <div class="kv"><span>启动耗时（界面就绪）</span><b id="perfStartup">—</b></div>
-      <div class="kv"><span>界面进程内存</span><b id="perfMem">—</b></div>
-      <div class="kv"><span>测速并发（自适应）</span><b id="perfWorkers">—</b></div>
-      <div class="kv"><span>上次异常退出</span><b id="perfCrash">—</b></div>
-      <div style="margin-top:10px"><button class="btn gray small" id="perfBtn">刷新</button></div>
-      <div class="muted" style="margin-top:8px">内存是沙箱/真机实测口径：界面进程堆上限 64MB，核心另有 96MB 上限；地理库只在懒人规则下加载。</div>
-    </div>
-  </div>
-
-  <div id="onboardDim" style="display:none"></div>
-  <div id="onboardBox" style="display:none" role="dialog" aria-label="首次启动引导">
-    <h2>👋 第一次用 JCGo？三步就好</h2>
-    <ol>
-      <li>点右上角 <b>＋</b>，粘贴 Clash 订阅链接，点“导入”。</li>
-      <li>在节点列表里点一个节点（名字前面打 ● 的就是当前用的）。</li>
-      <li>点最上面那个大圆按钮，变蓝就是代理开好了。</li>
-    </ol>
-    <div class="muted">更多功能（测速、策略组、定时、云同步…）都在下面“更多功能”里；关掉浏览器窗口不会断网，托盘图标右键能开关、换节点、退出。</div>
-    <div style="margin-top:14px; text-align:right"><button class="btn" id="onboardDoneBtn">知道了，开始用</button></div>
-  </div>
-
-  <div class="footer">本地运行，不上传任何数据</div>
-
-
-  <!-- v2.3.5：自由拼卡片主页（Bento） -->
-  <div class="view-overlay" id="bentoView">
-    <div class="view-head"><h2>🧩 自由拼卡片主页</h2><button class="btn gray small" id="bentoEditBtn">编辑卡片</button><button class="btn small" onclick="closeViews()">返回</button></div>
-    <div class="view-body">
-      <div class="muted" style="margin-bottom:10px">卡片自由显隐、排序、换大小；编辑模式下用鼠标拖动排序，点卡片右上角隐藏/换宽窄。数据与主界面同一份。</div>
-      <div class="bento-grid" id="bentoGrid"></div>
-    </div>
-  </div>
-  <!-- v2.3.5：节点地图 -->
-  <div class="view-overlay" id="nodeMapView">
-    <div class="view-head"><h2>🗺️ 节点地图</h2><button class="btn small" onclick="closeViews()">返回</button></div>
-    <div class="view-body">
-      <div class="muted" style="margin-bottom:10px">订阅 → 策略组 → 节点三列；把节点拖到另一个策略组上就改组，点节点直接切换。</div>
-      <div class="map-cols" id="nodeMapCols"></div>
-      <div class="muted" style="margin-top:10px" id="nodeMapNote"></div>
-    </div>
-  </div>
-  <!-- v2.3.5：3D 地球选节点 -->
-  <div class="view-overlay" id="globeView">
-    <div class="view-head"><h2>🌍 地球选节点</h2><button class="btn small" onclick="closeViews()">返回</button></div>
-    <div class="view-body">
-      <div class="muted" style="margin-bottom:10px">拖动旋转地球，点节点直接切换；位置是按节点名里的地区关键词近似定位的，仅供参考。</div>
-      <div class="globe-wrap"><div class="globe" id="globeEl"></div></div>
-      <div class="card" style="margin-top:12px"><div class="kv"><span>当前节点</span><b id="globeCur">—</b></div><div class="kv"><span>延迟</span><b id="globeMs">—</b></div></div>
-    </div>
-  </div>
-
-  <!-- v2.3.5 追加功能 -->
-  <div class="set-group">
-    <div class="set-title">🛡️ 健康与泄漏</div>
-    <div class="card set-card">
-      <h2>一键泄漏 / 解锁健康卡</h2>
-      <div class="row"><div style="flex:1"><div style="font-size:14px">查出口 IP、DNS 地区、IPv6 泄漏、IP 与 DNS 地区是否对得上，还能看 Google / YouTube / ChatGPT 眼里你在哪。</div></div>
-      <button class="btn small" id="leakBtn">一键检查</button></div>
-      <div id="leakResult" style="margin-top:10px"><span class="muted">还没检查过</span></div>
-      <div class="kv" style="margin-top:8px"><span>时区/语言对齐出口</span><label class="switch"><input type="checkbox" id="tzChk"><span class="slider"></span></label></div>
-      <div class="kv"><span>WebRTC 防泄漏（拦 STUN/TURN）</span><label class="switch"><input type="checkbox" id="webrtcChk"><span class="slider"></span></label></div>
-      <div class="muted" id="tzNote" style="margin-top:6px">时区/语言只按出口国家做对照展示；浏览器自身的时区/语言需在浏览器设置里改，代理改不了。</div>
-    </div>
-  </div>
-
-  <div class="set-group">
-    <div class="set-title">🧠 智能切换</div>
-    <div class="card set-card">
-      <h2>场景预设一键切</h2>
-      <div class="row" style="gap:8px">
-        <button class="btn small" data-preset="均衡" style="flex:1">均衡</button>
-        <button class="btn small" data-preset="抗封锁" style="flex:1">抗封锁</button>
-        <button class="btn small" data-preset="游戏低延迟" style="flex:1">游戏低延迟</button>
-      </div>
-      <div class="muted" style="margin-top:8px">当前预设：<b id="presetCur">—</b>；切了立刻生效，不用懂参数。</div>
-    </div>
-    <div class="card set-card">
-      <h2>按网站选节点</h2>
-      <div class="row" style="gap:8px; margin-bottom:8px">
-        <input type="text" id="snDomain" placeholder="网站，如 youtube.com">
-        <select id="snNodeSel"><option value="">选节点…</option></select>
-        <button class="btn small" id="snAddBtn">添加</button>
-      </div>
-      <div id="snList"><div class="empty">还没有按网站选节点的规则</div></div>
-      <div class="kv" style="margin-top:8px"><span>按真实传输速度切（不只是延迟）</span><label class="switch"><input type="checkbox" id="speedSwitchChk"><span class="slider"></span></label></div>
-      <div class="muted" style="margin-top:6px">按网站选的规则优先于自定义规则与内置规则；传输变慢就按实际跑出的流量搬家。</div>
-    </div>
-    <div class="card set-card">
-      <h2>按流量阈值自动切节点</h2>
-      <div class="kv"><span>开启</span><label class="switch"><input type="checkbox" id="tsChk"><span class="slider"></span></label></div>
-      <div class="kv"><span>阈值（MB/天）</span><input type="number" id="tsMb" min="0" max="100000" step="10"></div>
-      <button class="btn small" id="tsSaveBtn" style="margin-top:8px">保存</button>
-      <div class="muted" style="margin-top:6px">当前节点今天跑过阈值就自动切到延迟最低的其他节点，切了会通知一声。</div>
-    </div>
-    <div class="card set-card">
-      <h2>规则路径可视化</h2>
-      <div class="row" style="gap:8px">
-        <input type="text" id="rpHost" placeholder="填个域名或 IP，如 www.google.com">
-        <button class="btn small" id="rpBtn">为什么走这条线</button>
-      </div>
-      <div id="rpResult" style="margin-top:10px"><span class="muted">输入域名或 IP，看它按哪条规则走、最后到哪。</span></div>
-    </div>
-  </div>
-
-  <div class="set-group">
-    <div class="set-title">🔗 链式代理</div>
-    <div class="card set-card">
-      <h2>链式代理（机场入口 + 自建 VPS 落地）</h2>
-      <div class="row" style="gap:8px; margin-bottom:8px">
-        <input type="text" id="chainName" placeholder="链路名，如 机场+云悠">
-        <input type="text" id="chainNodes" placeholder="节点名，逗号分隔，2–8 个，顺序即链路顺序">
-      </div>
-      <div class="row" style="gap:8px"><button class="btn small" id="chainAddBtn">新建链路</button><span class="muted" id="chainHint">流量顺序：入口 → … → 出口</span></div>
-      <div id="chainList" style="margin-top:10px"><div class="empty">还没有链路</div></div>
-      <div class="muted" style="margin-top:6px">链路延迟是各节点延迟之和（约数）；启用链路会重写配置，出口是链里最后一个节点。</div>
-    </div>
-  </div>
-
-  <div class="set-group">
-    <div class="set-title">📡 测速与带宽</div>
-    <div class="card set-card">
-      <h2>内置带宽测试</h2>
-      <div class="row"><div style="flex:1"><div style="font-size:14px">走当前代理实测下载/上传吞吐（真 iperf3，TCP 与 UDP 都支持）。</div><div class="muted" style="margin-top:4px">iperf3 从官方源码自己编译，按需下载、验过哈希才用，不嵌进安装包；测的是当前节点的真实带宽。</div></div>
-      <button class="btn small" id="bwBtn">开始测带宽</button></div>
-      <div id="bwResult" style="margin-top:10px"><span class="muted">还没测过</span></div>
-    </div>
-    <div class="card set-card">
-      <h2>测速历史（留 30 天）</h2>
-      <div class="row" style="gap:8px"><select id="dhNodeSel" style="flex:1"><option value="">全部节点</option></select>
-      <button class="btn gray small" id="dhBtn">查看</button></div>
-      <div id="dhList" style="margin-top:10px"><span class="muted">测一次留档，不用反复测；60 秒内直接读缓存。</span></div>
-    </div>
-  </div>
-
   <div class="set-group">
     <div class="set-title">🌐 网络</div>
     <div class="card set-card">
@@ -1172,62 +1159,6 @@
       <div class="muted" style="margin-top:6px">核心的 DNS 是全局的，切节点时换 DNS 要重启核心、会短暂断流；默认关闭（切节点不断流优先）。</div>
     </div>
   </div>
-
-  <div class="set-group">
-    <div class="set-title">📦 订阅进阶</div>
-    <div class="card set-card">
-      <h2>订阅合并 / 过滤 / 重写</h2>
-      <input type="text" id="mergeUrls" placeholder="订阅地址，每行一条" style="width:100%; margin-bottom:8px">
-      <div class="row" style="gap:8px; margin-bottom:8px">
-        <input type="text" id="mergeProto" placeholder="只留协议，如 vless,hysteria2（空=全留）">
-        <input type="text" id="mergePrefix" placeholder="改名前缀（空=不改）">
-      </div>
-      <button class="btn small" id="mergeBtn">合并预览</button>
-      <div id="mergeResult" style="margin-top:10px"><span class="muted">多条订阅合成一条干净的，还能按协议/地区过滤；预览后确认再替换。</span></div>
-    </div>
-    <div class="card set-card">
-      <h2>订阅更新差异预览</h2>
-      <div id="subDiffBox"><span class="muted">上次更新没有差异记录</span></div>
-      <div class="muted" style="margin-top:6px">更新失败不丢配置：失败时自动用旧配置恢复，差异里会记“更新失败，仍用旧配置”。</div>
-    </div>
-    <div class="card set-card">
-      <h2>订阅分享成二维码</h2>
-      <div class="row"><div style="flex:1"><div style="font-size:14px">把整个订阅生成二维码，手机扫码就能导。</div></div>
-      <button class="btn small" id="qrSubBtn">生成订阅二维码</button></div>
-      <div id="qrSubWrap" style="display:none; margin-top:10px; text-align:center"><img id="qrSubImg" style="max-width:220px; border-radius:12px"></div>
-    </div>
-    <div class="card set-card">
-      <h2>规则订阅（数据源 + lite 版）</h2>
-      <div class="kv"><span>数据源</span><select id="geoSrcSel"><option value="meta">MetaCubeX/meta-rules-dat（默认）</option><option value="loyalsoldier">Loyalsoldier/v2ray-rules-dat</option></select></div>
-      <div class="kv"><span>lite 版（只下 geoip，不用 GEOSITE，给老机器省内存）</span><label class="switch"><input type="checkbox" id="geoLiteChk"><span class="slider"></span></label></div>
-      <button class="btn small" id="geoSrcSaveBtn" style="margin-top:8px">保存并更新规则订阅</button>
-      <div class="muted" style="margin-top:6px">lite 下广告拦截不可用（它依赖 GEOSITE）；lite 不是把 geosite 截成“仅 CN/JP”，是不下 geosite、不用 GEOSITE 规则的轻量做法。</div>
-    </div>
-  </div>
-
-  <div class="set-group">
-    <div class="set-title">📋 日志与性能</div>
-    <div class="card set-card">
-      <h2>内存数字（拿数字说话）</h2>
-      <div class="kv"><span>界面进程</span><b id="perfUi">—</b></div>
-      <div class="kv"><span>核心进程</span><b id="perfCore">—</b></div>
-      <div class="kv"><span>合计 / 目标 100MB</span><b id="perfTotal">—</b></div>
-      <div class="kv"><span>启动耗时</span><b id="perfStart">—</b></div>
-      <div class="muted" id="perfNote" style="margin-top:6px"></div>
-      <button class="btn gray small" id="perf2Btn" style="margin-top:8px">刷新</button>
-    </div>
-    <div class="card set-card">
-      <h2>日志面板</h2>
-      <div class="row" style="gap:8px; margin-bottom:8px">
-        <select id="logLevel"><option value="">全部</option><option value="error">失败/错误</option><option value="warn">警告</option></select>
-        <input type="text" id="logQ" placeholder="关键词筛选">
-        <button class="btn small" id="logBtn">查看</button>
-        <a class="btn gray small" id="logExport" href="/api/logs?export=1" target="_blank">导出</a>
-      </div>
-      <div id="logList" style="max-height:240px; overflow-y:auto; font-size:12px; line-height:1.6"><span class="muted">还没加载日志</span></div>
-    </div>
-  </div>
-
   <div class="set-group">
     <div class="set-title">☁️ 同步进阶</div>
     <div class="card set-card">
@@ -1250,7 +1181,6 @@
       <div class="muted" style="margin-top:6px">iCloud 没装就明确报“未安装”，不假装同步了；局域网同步只在局域网可达，配对码加密。</div>
     </div>
   </div>
-
   <div class="set-group">
     <div class="set-title">🤖 MCP 接口</div>
     <div class="card set-card">
@@ -1259,33 +1189,96 @@
       <div class="muted" style="margin-top:6px">开了之后噜噜可通过本机接口查节点状态、切节点、跑诊断、看连接记录；只读本机自己的数据，不对外暴露。接口：/api/mcp/status、/proxies、/select、/diag、/connections。</div>
     </div>
   </div>
-
-  <div class="set-group">
-    <div class="set-title">🎮 游戏提示</div>
-    <div class="card set-card">
-      <h2>游戏启动时提示加直连规则</h2>
-      <div class="kv"><span>开启检测</span><label class="switch"><input type="checkbox" id="gwChk"><span class="slider"></span></label></div>
-      <div class="muted" style="margin-top:6px">打开游戏就问要不要加直连；点了才加，不自动加。当前提示：<b id="gwPrompt">无</b></div>
+    </section>
+  </div>
+  <div class="alert-banner" id="trafficAlert" style="display:none"></div>
+  <div class="clip-prompt" id="clipPrompt" style="display:none">
+    <div>剪贴板里有一个订阅链接，要导入吗？</div>
+    <div class="url" id="clipUrl" style="margin:6px 0 10px"></div>
+    <button class="btn small" id="clipImportBtn">导入</button>
+    <button class="btn gray small" id="clipDismissBtn" style="margin-left:6px">不用</button>
+  </div>
+  <div class="clip-prompt" id="appUpdateBanner" style="display:none">
+    <div>发现新版 <b id="appUpdateVer"></b>，要下载更新吗？</div>
+    <div class="muted" style="margin:6px 0 10px">下载后会验 SHA256，替换前备份旧版；更新完程序会自动重启。</div>
+    <button class="btn small" id="appUpdateGoBtn">下载更新</button>
+    <button class="btn gray small" id="appUpdateLaterBtn" style="margin-left:6px">以后再说</button>
+  </div>
+  <div id="subDim" style="display:none"></div>
+  <div id="subMenu" style="display:none">
+    <div class="sub-menu-card">
+      <div class="row" style="margin-bottom:4px">
+        <div><b style="font-size:16px">订阅</b> <span class="muted" id="subMenuCount"></span></div>
+        <button class="sub-close" id="subMenuClose" title="关闭">×</button>
+      </div>
+      <div id="subMenuRows"></div>
+      <div id="subAddForm" style="display:none; margin-top:10px">
+        <div class="row">
+          <input type="text" id="subUrl" placeholder="粘贴 Clash 订阅链接（https://…）">
+          <button class="btn" id="importBtn">导入</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button class="btn gray small" id="cfImportBtn" style="flex:1">🌐 浏览器导入</button>
+        </div>
+        <div class="muted" style="margin-top:6px">有些面板订阅会被 Cloudflare 人机验证拦住（导入失败、HTTP 403）：点浏览器导入，在窗口里自己过验证，通过后自动导入。</div>
+        <div style="margin-top:10px">
+          <button class="btn gray small" id="qrBtn">从图片识别二维码导入</button>
+          <input type="file" id="qrFile" accept="image/*" style="display:none">
+          <span class="muted">选一张含订阅二维码的图片（PNG/JPEG）</span>
+        </div>
+        <div class="muted" style="margin-top:6px">订阅只走 https，http 链接会被拒绝（本地测试地址除外）。</div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="subAddBtn" style="flex:1">＋ 添加订阅</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn gray small" id="aggBtn" style="flex:1">聚合全部订阅</button>
+      </div>
+      <div class="muted" style="margin-top:8px">点一行切换订阅（正在用的那行是更新它）；长按一行删除。链接的账号密码不会明文显示。</div>
     </div>
   </div>
-
-  <div class="set-group">
-    <div class="set-title">🗒️ 节点备注与故障转移</div>
-    <div class="card set-card">
-      <h2>节点备注 / 搜索 / 故障转移优先级</h2>
-      <div class="row" style="gap:8px; margin-bottom:8px">
-        <input type="text" id="nodeSearch" placeholder="搜节点（名字/备注），如 圣何塞">
-      </div>
-      <div class="row" style="gap:8px; margin-bottom:8px">
-        <select id="noteNodeSel" style="flex:1"><option value="">选节点…</option></select>
-        <input type="text" id="noteText" placeholder="备注，最多 200 字">
-        <button class="btn small" id="noteSaveBtn">保存备注</button>
-      </div>
-      <div id="noteList"><span class="muted">还没有备注</span></div>
-      <div class="muted" style="margin-top:6px">故障转移优先级在节点列表里拖动排序（置顶的最先当备选）；协议不同优先（VLESS 不通自动试 Hy2）。</div>
+  <div class="clip-prompt" id="gamePromptBanner" style="display:none">
+    <div>检测到游戏 <b id="gamePromptName"></b> 正在运行，要给它加直连规则吗？</div>
+    <div class="row" style="margin-top:8px; justify-content:flex-start">
+      <button class="btn small" id="gamePromptAddBtn">加直连规则</button>
+      <button class="btn gray small" id="gamePromptDismissBtn" style="margin-left:6px">不用</button>
     </div>
   </div>
-
+  <div id="onboardDim" style="display:none"></div>
+  <div id="onboardBox" style="display:none" role="dialog" aria-label="首次启动引导">
+    <h2>👋 第一次用 JCGo？三步就好</h2>
+    <ol>
+      <li>点右上角 <b>＋</b>，粘贴 Clash 订阅链接，点“导入”。</li>
+      <li>在节点列表里点一个节点（名字前面打 ● 的就是当前用的）。</li>
+      <li>点最上面那个大圆按钮，变蓝就是代理开好了。</li>
+    </ol>
+    <div class="muted">更多功能（测速、策略组、定时、云同步…）都在下面“更多功能”里；关掉浏览器窗口不会断网，托盘图标右键能开关、换节点、退出。</div>
+    <div style="margin-top:14px; text-align:right"><button class="btn" id="onboardDoneBtn">知道了，开始用</button></div>
+  </div>
+  <div class="footer">本地运行，不上传任何数据</div>
+  <div class="view-overlay" id="bentoView">
+    <div class="view-head"><h2>🧩 自由拼卡片主页</h2><button class="btn gray small" id="bentoEditBtn">编辑卡片</button><button class="btn small" onclick="closeViews()">返回</button></div>
+    <div class="view-body">
+      <div class="muted" style="margin-bottom:10px">卡片自由显隐、排序、换大小；编辑模式下用鼠标拖动排序，点卡片右上角隐藏/换宽窄。数据与主界面同一份。</div>
+      <div class="bento-grid" id="bentoGrid"></div>
+    </div>
+  </div>
+  <div class="view-overlay" id="nodeMapView">
+    <div class="view-head"><h2>🗺️ 节点地图</h2><button class="btn small" onclick="closeViews()">返回</button></div>
+    <div class="view-body">
+      <div class="muted" style="margin-bottom:10px">订阅 → 策略组 → 节点三列；把节点拖到另一个策略组上就改组，点节点直接切换。</div>
+      <div class="map-cols" id="nodeMapCols"></div>
+      <div class="muted" style="margin-top:10px" id="nodeMapNote"></div>
+    </div>
+  </div>
+  <div class="view-overlay" id="globeView">
+    <div class="view-head"><h2>🌍 地球选节点</h2><button class="btn small" onclick="closeViews()">返回</button></div>
+    <div class="view-body">
+      <div class="muted" style="margin-bottom:10px">拖动旋转地球，点节点直接切换；位置是按节点名里的地区关键词近似定位的，仅供参考。</div>
+      <div class="globe-wrap"><div class="globe" id="globeEl"></div></div>
+      <div class="card" style="margin-top:12px"><div class="kv"><span>当前节点</span><b id="globeCur">—</b></div><div class="kv"><span>延迟</span><b id="globeMs">—</b></div></div>
+    </div>
+  </div>
 <script>
 const $ = id => document.getElementById(id);
 const AUTO_GROUP = '自动选择';
@@ -2432,13 +2425,13 @@ async function refreshConnections() {
     const body = $('connBody');
     if (!r.running) {
       $('connCount').textContent = '代理未开启';
-      body.innerHTML = '<tr><td colspan="6" class="empty">暂无连接</td></tr>';
+      body.innerHTML = '<tr><td colspan="7" class="empty">暂无连接</td></tr>';
       return;
     }
     const list = r.connections || [];
     $('connCount').textContent = '当前 ' + list.length + ' 个连接';
     if (!list.length) {
-      body.innerHTML = '<tr><td colspan="6" class="muted">暂无连接</td></tr>';
+      body.innerHTML = '<tr><td colspan="7" class="muted">暂无连接</td></tr>';
       return;
     }
     body.innerHTML = '';
@@ -2457,6 +2450,20 @@ async function refreshConnections() {
         td.textContent = t;
         tr.appendChild(td);
       });
+      const actTd = document.createElement('td');
+      if (c.id) {
+        const cb = document.createElement('button');
+        cb.className = 'btn gray small';
+        cb.textContent = '断开';
+        cb.onclick = async () => {
+          cb.disabled = true;
+          const rr = await api('/api/connections/' + encodeURIComponent(c.id), {}, 'DELETE');
+          if (!rr.ok) alert('断开失败：' + (rr.error || '未知错误'));
+          refreshConnections();
+        };
+        actTd.appendChild(cb);
+      }
+      tr.appendChild(actTd);
       body.appendChild(tr);
     });
   } catch(e) {}
@@ -2730,6 +2737,12 @@ $('aggBtn').onclick = async () => {
 };
 
 $('connRefreshBtn').onclick = refreshConnections;
+$('connCloseAllBtn').onclick = async () => {
+  if (!confirm('断开当前全部连接？（连接会在下次访问时自动重建）')) return;
+  const r = await api('/api/connections', {}, 'DELETE');
+  if (!r.ok) alert('断开失败：' + (r.error || '未知错误'));
+  refreshConnections();
+};
 
 // ---- v2.1 新功能 ----
 // 流量提醒设置
@@ -3521,12 +3534,16 @@ async function refreshPerf2() {
 $('perf2Btn').onclick = refreshPerf2;
 
 // 日志面板
-$('logBtn').onclick = async () => {
+let logFollow = true;
+async function loadLogs() {
   const q = new URLSearchParams({level: $('logLevel').value, q: $('logQ').value, limit: '200'});
   const r = await api('/api/logs?' + q.toString(), null, 'GET');
   const lines = (r && r.lines) || [];
   $('logList').innerHTML = lines.length ? lines.map(l => '<div>' + l.replace(/</g, '&lt;') + '</div>').join('') : '<span class="muted">没有匹配的日志</span>';
-};
+  if (logFollow) $('logList').scrollTop = $('logList').scrollHeight;
+}
+$('logBtn').onclick = loadLogs;
+$('logFollowChk').onchange = e => { logFollow = e.target.checked; };
 
 // 同步进阶
 async function refreshSyncStatus() {
@@ -3772,6 +3789,29 @@ startPolling(true);
 document.addEventListener('visibilitychange', () => {
   startPolling(!document.hidden);
 });
+
+// 侧边栏分页（2.7.1，参考 Clash Verge 的页面结构）
+const PAGES = ['home', 'proxies', 'subs', 'rules', 'connections', 'logs', 'settings'];
+function showPage(name) {
+  if (!PAGES.includes(name)) name = 'home';
+  PAGES.forEach(p => {
+    const s = document.getElementById('page-' + p);
+    if (s) s.classList.toggle('active', p === name);
+    const b = document.getElementById('nav-' + p);
+    if (b) b.classList.toggle('active', p === name);
+  });
+  try { localStorage.setItem('jcgo_page', name); } catch (e) {}
+  if (name === 'connections') refreshConnections();
+  if (name === 'logs') loadLogs();
+}
+document.querySelectorAll('#sidebar .nav-btn').forEach(b => {
+  b.onclick = () => showPage(b.dataset.page);
+});
+setInterval(() => {
+  const p = document.getElementById('page-logs');
+  if (p && p.classList.contains('active')) loadLogs();
+}, 5000);
+showPage((() => { try { return localStorage.getItem('jcgo_page') || 'home'; } catch (e) { return 'home'; } })());
 </script>
 </body>
 </html>

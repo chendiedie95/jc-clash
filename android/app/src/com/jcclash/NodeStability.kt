@@ -60,25 +60,41 @@ class NodeStability private constructor() {
         }
 
         /**
+         * 全部节点的近 7 天可用率（一次读文件，一趟算完）。
+         * 2.7.1：原来 applyProxies 里每节点调一次 availability()、
+         * 每次都全文件重读一遍（N 个节点 = N 次读盘）；改成批量
+         * 一次读盘、按节点汇总。返回的 map 里只有 7 天内有记录的
+         * 节点（没测过的不在 map 里，调用方按 null 处理）。
+         */
+        @JvmStatic
+        @Synchronized
+        fun availabilityMap(dir: File?, nowMs: Long): Map<String, Int?> {
+            val cutoff = dayOf(nowMs - (WINDOW_DAYS - 1).toLong() * 24 * 3600 * 1000)
+            val total = LinkedHashMap<String, Int>()
+            val ok = LinkedHashMap<String, Int>()
+            for (l in readLines(dir)) {
+                val p = l.split("\t")
+                if (p.size != 3) continue
+                if (p[0] < cutoff) continue
+                val node = p[1]
+                total[node] = (total[node] ?: 0) + 1
+                if (p[2] == "1") ok[node] = (ok[node] ?: 0) + 1
+            }
+            val out = LinkedHashMap<String, Int?>()
+            for ((node, t) in total) {
+                out[node] = (ok[node] ?: 0) * 100 / t
+            }
+            return out
+        }
+
+        /**
          * 近 7 天可用率（0–100 的整数；7 天内没测过返回 null）。
          * 按记录笔数算：通的笔数 / 总笔数。
          */
         @JvmStatic
         @Synchronized
         fun availability(dir: File?, node: String, nowMs: Long): Int? {
-            val cutoff = dayOf(nowMs - (WINDOW_DAYS - 1).toLong() * 24 * 3600 * 1000)
-            var total = 0
-            var ok = 0
-            for (l in readLines(dir)) {
-                val p = l.split("\t")
-                if (p.size != 3) continue
-                if (p[0] < cutoff) continue
-                if (p[1] != cleanNode(node)) continue
-                total++
-                if (p[2] == "1") ok++
-            }
-            if (total == 0) return null
-            return ok * 100 / total
+            return availabilityMap(dir, nowMs)[cleanNode(node)]
         }
 
         /** 卡片上显示的文案；没数据返回 null（不显示这行）。 */

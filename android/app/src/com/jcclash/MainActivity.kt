@@ -852,13 +852,21 @@ class MainActivity : Activity() {
     }
 
     private fun loadLocalSubscription() {
-        try {
-            // 聚合开时读全部订阅去重后的节点，否则只读当前订阅
-            val ps = SubStore.loadProxies(prefs, filesDir)
-            if (ps.isNotEmpty()) applyProxies(ps)
-        } catch (ignored: Exception) {
-            // 本地订阅坏了，等用户重新导入
-        }
+        // 2.7.1：订阅解析 + 列表准备改走后台线程，不再堵主线程启动。
+        // 读盘解析（SubStore.loadProxies）在后台做，applyProxies
+        // （动界面）回主线程。启动瞬间列表先空着，读完再填——
+        // 启动前 updateServerCard 已按空订阅画过，1 秒轮询会再刷。
+        Thread {
+            try {
+                // 聚合开时读全部订阅去重后的节点，否则只读当前订阅
+                val ps = SubStore.loadProxies(prefs, filesDir)
+                if (ps.isNotEmpty()) {
+                    runOnUiThread { applyProxies(ps) }
+                }
+            } catch (ignored: Exception) {
+                // 本地订阅坏了，等用户重新导入
+            }
+        }.start()
     }
 
     private fun applyProxies(ps: List<Map<String, Any?>>) {
@@ -878,13 +886,15 @@ class MainActivity : Activity() {
         }
         allNodeItems = ArrayList()
         allNodeItems.add(NodeAdapter.NodeItem(ConfigGen.AUTO_GROUP_NAME, true))
+        // 2.7.1：可用率一次读盘批量算（原来每节点读一次文件）。
+        val availMap = NodeStability.availabilityMap(
+            filesDir, System.currentTimeMillis()
+        )
         for (n in names) {
             val item = NodeAdapter.NodeItem(n, false)
             item.proto = typeByName[n] ?: ""
             item.subtitle = SubDisplay.nodeSubtitle(n)
-            item.stabilityText = NodeStability.text(
-                NodeStability.availability(filesDir, n, System.currentTimeMillis())
-            )
+            item.stabilityText = NodeStability.text(availMap[n])
             allNodeItems.add(item)
         }
         refreshNodeList()

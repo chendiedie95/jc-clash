@@ -1233,6 +1233,12 @@ type connEntry struct {
 // refreshConnections），这里转回 connEntry 时 network 置空；MCP 的
 // /connections 仍直接读适配器维护的缓存（v235.go），字段齐全。
 func apiConnections(w http.ResponseWriter, r *http.Request) {
+	// DELETE 走断开（全部）：/api/connections/{id} 由 main.go 里注册的
+	// 子树路由 /api/connections/ 分给 apiCloseConnection。
+	if r.Method == http.MethodDelete {
+		apiCloseConnection(w, r)
+		return
+	}
 	app.mu.Lock()
 	running := app.running
 	app.mu.Unlock()
@@ -1261,4 +1267,32 @@ func apiConnections(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "running": true, "connections": list})
+}
+
+// apiCloseConnection：断开一条或全部连接（2.7.1，参考 Clash Verge 的连接页）。
+// DELETE /api/connections/{id} 断开一条，DELETE /api/connections 断开全部。
+// 直接调 mihomo 控制器：组合适配器（jc-core 在用时）的 front 就是 mihomo，
+// 控制器只要代理在跑就一直在；jc-core 引擎本身没有连接表，不走它。
+func apiCloseConnection(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "仅支持 DELETE"})
+		return
+	}
+	app.mu.Lock()
+	running := app.running
+	app.mu.Unlock()
+	if !running {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "代理未开启"})
+		return
+	}
+	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/connections"), "/")
+	path := "/connections"
+	if id != "" {
+		path = "/connections/" + url.PathEscape(id)
+	}
+	if _, err := app.ctlReq(http.MethodDelete, path, nil); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true})
 }

@@ -833,8 +833,10 @@ class MoreActivity : Activity() {
         if (names.isEmpty()) { toast("还没有节点，先导入订阅"); return }
         val now = System.currentTimeMillis()
         val rows = ArrayList<HistoryReports.ReportRow>()
+        // 2.7.1：可用率一次读盘批量算（原来每节点读一次文件）。
+        val availMap = NodeStability.availabilityMap(filesDir, now)
         for (n in names) {
-            val avail = NodeStability.availability(filesDir, n, now)
+            val avail = availMap[n]
             var avg: Int? = null
             for ((_, v) in HistoryReports.dailyAvg(filesDir, n, now)) {
                 if (v != null) avg = v
@@ -866,8 +868,10 @@ class MoreActivity : Activity() {
         var best: String? = null
         var bestScore = -1
         val now = System.currentTimeMillis()
+        // 2.7.1：可用率一次读盘批量算（原来每节点读一次文件）。
+        val availMap = NodeStability.availabilityMap(filesDir, now)
         for (n in SubParser.names(SubStore.loadProxies(prefs, filesDir))) {
-            val avail = NodeStability.availability(filesDir, n, now) ?: continue
+            val avail = availMap[n] ?: continue
             val s = HistoryReports.score(avail, null)
             if (s > bestScore) { bestScore = s; best = n }
         }

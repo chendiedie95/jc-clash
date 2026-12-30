@@ -54,6 +54,18 @@ GOOS=linux go build -trimpath -ldflags "-s -w" -o /tmp/jcclash-linux .
 ls -la /tmp/jcclash-linux
 
 echo "== Windows 版（-s -w + windowsgui，单文件，wintun.dll 已内嵌） =="
+# v2.7.1：exe 嵌版本信息（公司名/产品名/版本号/描述）+ 图标，走 goversioninfo。
+# 免签名路线的主力：没签名的 exe 若连版本信息都没有，最容易被杀软启发式拦截。
+# versioninfo.json 是源头（发版时改里面的版本号），.syso 每次构建重生成；
+# 工具缺失时构建直接失败，不静默出一个没元数据的 exe。
+GOVI=/home/hatch/workspace/goversioninfo/bin/goversioninfo
+if [ ! -x "$GOVI" ]; then
+  echo "构建失败：找不到 goversioninfo（$GOVI）；exe 需要嵌版本信息" >&2
+  exit 1
+fi
+echo "== 生成版本信息 .syso（goversioninfo） =="
+"$GOVI" -icon=jc-icon.ico -o jcclash_windows_amd64.syso versioninfo.json
+ls -la jcclash_windows_amd64.syso
 GOOS=windows go build -trimpath -ldflags "-s -w -H=windowsgui" -o ../JCGO.exe .
 ls -la ../JCGO.exe
 

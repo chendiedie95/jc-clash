@@ -38,6 +38,9 @@ const wailsMode = true
 
 // runDesktop 启动原生窗口（Windows 上阻塞到退出；托盘在 OnStartup 里起）。
 func runDesktop(mux *http.ServeMux) {
+	// 2.7.1：先查 WebView2 在不在——缺了 Wails 只会静默退出，
+	// 用户看到的就是“双击没反应”。缺了就弹提示、问要不要去下载。
+	ensureWebView2OrExit()
 	// 浏览器导入用主窗口的 WebView2（见 cfimport.go 的评估结论）。
 	cfNav = wailsCFNavigator{}
 	err := wails.Run(&options.App{

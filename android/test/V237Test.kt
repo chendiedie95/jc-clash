@@ -345,8 +345,8 @@ object V237Test {
                 NetGuard.isAllowed("api.ipquery.io") && NetGuard.isAllowed("get.geojs.io"))
 
         // ============ 10. 更新兜底文案 ============
-        check("更新：CURRENT_VERSION 已升到 2.6.0",
-            AppUpdate.CURRENT_VERSION == "2.6.0")
+        check("更新：CURRENT_VERSION 已升到 2.7.1",
+            AppUpdate.CURRENT_VERSION == "2.7.1")
         check("更新：下好后文案是“点一下安装”且带 tag",
             AppUpdate.installReadyText("v2.3.7") == "新版 v2.3.7 已下好，点一下安装")
         check("更新：release 页链接用 tag 变量拼",

@@ -25,6 +25,7 @@ object AppUpdateTest {
         testCertSha256()
         testSignaturesMatch()
         testUpdateAction()
+        testCheckResultText()
         testDownloadSources()
         testDownloadWithFallback()
         testProgress()
@@ -198,6 +199,36 @@ object AppUpdateTest {
         check(
             AppUpdate.updateAction(true, false, true, true, "下载失败，HTTP 404") == "ready",
             "更新横幅：已下好优先于失败原因"
+        )
+    }
+
+    // ---- 检查结果文案（v2.7.1：手动检查必须每次给明确结果） ----
+
+    private fun testCheckResultText() {
+        check(
+            AppUpdate.checkResultText("latest", "v2.7.1", null) == "已是最新版 v2.7.1",
+            "更新检查：已是最新版要带版本号明说"
+        )
+        check(
+            AppUpdate.checkResultText("new", "v2.7.2", null) == "发现新版本 v2.7.2",
+            "更新检查：有新版要带 tag 明说"
+        )
+        check(
+            AppUpdate.checkResultText("new", null, null) == "发现新版本",
+            "更新检查：有新版但没拿到 tag 也不许空着"
+        )
+        check(
+            AppUpdate.checkResultText("error", null, "没拿到最新版本号") ==
+                "检查更新失败：没拿到最新版本号",
+            "更新检查：失败要明说原因"
+        )
+        check(
+            AppUpdate.checkResultText("error", null, null) == "检查更新失败：未知原因",
+            "更新检查：失败没原因也要给一句话"
+        )
+        check(
+            AppUpdate.checkResultText("weird", null, "超时") == "检查更新失败：超时",
+            "更新检查：未知状态按失败处理"
         )
     }
 

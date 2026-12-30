@@ -37,4 +37,12 @@
     <color name="dim_bg">#47142038</color>
     <color name="dash_blue">#3A5A8A</color>
     <color name="warn_bg">#3A2320</color>
+    <!-- v2.7.1：液态玻璃的浅色填充/边框在夜间也要走深色。
+         card_fresh/menu_card/input_bg/node_card_glass 这些 drawable
+         直接引 glass_card_light / glass_border_light；打了 glass_card
+         tag 的卡片运行时会被换肤盖掉，但没打 tag 的（输入框等）
+         只靠这里——以前夜间没有这两个值，输入框在深色页上还是
+         白底；现在夜间解析成深色填充 #8C1A2338 / 深色边框。 -->
+    <color name="glass_card_light">#8C1A2338</color>
+    <color name="glass_border_light">#1FFFFFFF</color>
 </resources>

@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.res.Configuration
 
 /**
- * 深色模式：浅色（默认），也可手动切深色 / 跟随系统。
+ * 深色模式：深色（默认，与永远深色的主页一致），也可手动切浅色 / 跟随系统。
+ * v2.7.1 改默认：以前默认浅色，主页深、更多页浅，对不上；
+ * 没存过 theme_mode 的用户直接跟主页一样深，已手动选过浅色/
+ * 跟随系统的用户不受影响（自己的选择优先于默认）。
  * 设置存在 prefs（theme_mode：system / light / dark）。
  * 实现：attachBaseContext 里按设置包一层 context（强制 uiMode），
  * values-night/colors.xml 里的夜色资源随之生效；圆形开关、节点卡片、
@@ -22,7 +25,7 @@ class ThemeMode private constructor() {
         @JvmStatic
         fun currentMode(ctx: Context): String {
             val prefs = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
-            return prefs.getString("theme_mode", MODE_LIGHT) ?: MODE_LIGHT
+            return prefs.getString("theme_mode", MODE_DARK) ?: MODE_DARK
         }
 
         /** 按设置包一层 context：手动档强制 uiMode，system 档原样返回。 */

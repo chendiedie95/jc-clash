@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.7.1：单选/多选框的圆圈颜色（更多页）。
+     选中态走品牌蓝、未选中走次字灰；两个颜色都有 values-night
+     覆盖，深浅两档都看得清。不靠基础主题的默认 tint——App 没
+     声明自定义主题，基础主题在深色下未必给亮色，圆圈会糊在深色卡上。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="@color/brand_blue_text" />
+    <item android:color="@color/text_muted" />
+</selector>

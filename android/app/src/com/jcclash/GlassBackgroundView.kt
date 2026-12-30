@@ -42,10 +42,11 @@ class GlassBackgroundView @JvmOverloads constructor(
     private var bgShader: Shader? = null
     private var sheenShader: Shader? = null
     private var blobShaders: Array<Shader?> = arrayOfNulls(3)
-    private var blobRects: Array<FloatArray> = arrayOf(
-        floatArrayOf(0f, 0f, 0f, 0f),
-        floatArrayOf(0f, 0f, 0f, 0f),
-        floatArrayOf(0f, 0f, 0f, 0f)
+    /** 光斑圆心与半径（cx, cy, r）：画圆不用矩形，见 onDraw。 */
+    private var blobCircles: Array<FloatArray> = arrayOf(
+        floatArrayOf(0f, 0f, 0f),
+        floatArrayOf(0f, 0f, 0f),
+        floatArrayOf(0f, 0f, 0f)
     )
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -93,7 +94,7 @@ class GlassBackgroundView @JvmOverloads constructor(
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
-            blobRects[i] = floatArrayOf(cx - r, cy - r, cx + r, cy + r)
+            blobCircles[i] = floatArrayOf(cx, cy, r)
         }
     }
 
@@ -118,11 +119,15 @@ class GlassBackgroundView @JvmOverloads constructor(
             canvas.drawRect(0f, 0f, width.toFloat(), height * 0.25f, paint)
             paint.shader = null
         }
+        // v2.7.1：光斑画圆，不画矩形。RadialGradient 配 drawRect
+        // 时矩形四角在圆外、按 CLAMP 该全透明，但个别 GPU 会在
+        // 矩形边与透明区交界留一条淡淡的硬边；光斑矩形一半在屏外，
+        // 硬边可能落在屏边。画圆只画渐变圆本身，没有矩形边。
         for (i in 0..2) {
             val shader = blobShaders[i] ?: continue
             paint.shader = shader
-            val r = blobRects[i]
-            canvas.drawRect(r[0], r[1], r[2], r[3], paint)
+            val c = blobCircles[i]
+            canvas.drawCircle(c[0], c[1], c[2], paint)
             paint.shader = null
         }
     }

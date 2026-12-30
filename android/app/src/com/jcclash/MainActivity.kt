@@ -1005,6 +1005,13 @@ class MainActivity : Activity() {
                 AppUpdateRunner.isWifiUnmetered(this), null
             )
             runOnUiThread {
+                // v2.7.1：启动检查失败也要明说原因，不许悄悄没反应
+                // （以前 error 和 latest 都走 else -> Unit，用户分不清
+                // “已是最新”还是“检查失败”；latest 仍静默，只报失败）。
+                if (r.status == "error") {
+                    toast(AppUpdate.checkResultText(r.status, r.tag, r.error))
+                    return@runOnUiThread
+                }
                 when (action) {
                     "ready" -> showUpdateBannerReady(tag!!)
                     "auto" -> autoDownloadAppUpdate(tag!!)

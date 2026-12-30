@@ -72,7 +72,7 @@
     <string name="core_current_installed">当前核心：已安装</string>
     <string name="conn_empty">当前没有连接</string>
     <string name="action_restore_backup">恢复配置备份</string>
-    <string name="mode_lazy_rules">懒人规则（国内直连、国外走代理、广告拦截）</string>
+    <string name="mode_lazy_rules">懒人规则（推荐）</string>
     <string name="section_core_choice">核心选择</string>
     <string name="core_mihomo">默认核心（全部协议，稳定备用）</string>
     <string name="core_jc_core">自研核（9 个协议，默认）</string>

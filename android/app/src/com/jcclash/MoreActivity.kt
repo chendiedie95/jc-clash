@@ -184,6 +184,47 @@ class MoreActivity : Activity() {
             }
         }
 
+        // ---- 检查软件更新（v2.7.1：手动检查，一定给明确结果）----
+        // 启动时那次只在失败时 toast；这里点了一定有结果：
+        // 最新 → 明确说已是最新版；有新版 → 弹窗问下不下；
+        // 失败 → 明说原因。下载与安装走 AppUpdateRunner（验签 +
+        // 系统安装器，和主页同一套，不弱化安全规则）。
+        val btnAppCheckUpdate = findViewById<Button>(R.id.btn_app_check_update)
+        val tvAppUpdateResult = findViewById<TextView>(R.id.tv_app_update_result)
+        var checkingAppUpdate = false
+        btnAppCheckUpdate.setOnClickListener {
+            if (checkingAppUpdate) return@setOnClickListener
+            checkingAppUpdate = true
+            btnAppCheckUpdate.isEnabled = false
+            tvAppUpdateResult.visibility = View.VISIBLE
+            tvAppUpdateResult.text = "正在检查更新…"
+            toast("正在检查更新…")
+            AppUpdateRunner.check(this) { r ->
+                runOnUiThread {
+                    checkingAppUpdate = false
+                    btnAppCheckUpdate.isEnabled = true
+                    when (r.status) {
+                        "latest" -> {
+                            val text = AppUpdate.checkResultText(r.status, r.tag, r.error)
+                            tvAppUpdateResult.text = text
+                            toast(text)
+                        }
+                        "new" -> {
+                            val tag = r.tag ?: return@runOnUiThread
+                            tvAppUpdateResult.text =
+                                AppUpdate.checkResultText(r.status, tag, null)
+                            showAppUpdateAskDialog(tag, tvAppUpdateResult)
+                        }
+                        else -> {
+                            val text = AppUpdate.checkResultText(r.status, r.tag, r.error)
+                            tvAppUpdateResult.text = text
+                            toast(text)
+                        }
+                    }
+                }
+            }
+        }
+
         // ---- 我的订阅 ----
         refreshSubs()
         refreshSubInfo()
@@ -652,6 +693,59 @@ class MoreActivity : Activity() {
         } catch (e: Exception) {
             "2.3.3"
         }
+    }
+
+    /** 手动检查更新：有新版时弹窗问要不要下载（流量下也问，不偷偷下）。 */
+    private fun showAppUpdateAskDialog(tag: String, tvResult: TextView) {
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("发现新版本 $tag")
+            .setMessage(
+                "当前版本 v${AppUpdate.CURRENT_VERSION}，有新版 $tag，" +
+                    "是否下载并安装？（约 20MB，建议用 Wi-Fi）"
+            )
+            .setPositiveButton("下载更新") { _, _ ->
+                tvResult.text = "正在下载新版 $tag… 0%"
+                AppUpdateRunner.downloadAndInstall(this, tag,
+                    onProgress = { d, t ->
+                        runOnUiThread {
+                            tvResult.text =
+                                "正在下载新版 $tag… " + AppUpdate.formatProgress(d, t)
+                        }
+                    }) { ok, msg ->
+                    runOnUiThread {
+                        if (ok) {
+                            tvResult.text = "已发起安装，按系统提示确认即可"
+                            toast(msg)
+                            return@runOnUiThread
+                        }
+                        if (msg == AppUpdateRunner.NEED_UNKNOWN_SOURCES) {
+                            tvResult.text = "需要先在系统设置里允许安装未知应用"
+                            showAppUnknownSourcesDialog()
+                            return@runOnUiThread
+                        }
+                        tvResult.text = "下载失败：$msg"
+                        toast("下载失败：$msg")
+                    }
+                }
+            }
+            .setNegativeButton("以后再说", null)
+            )
+    }
+
+    /** 没开“允许安装未知应用”：引导用户去系统设置里开，App 不绕过。 */
+    private fun showAppUnknownSourcesDialog() {
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("需要允许安装未知应用")
+            .setMessage("安装新版要先在系统设置里允许本 App 安装未知应用，之后回来再点检查更新下载。")
+            .setPositiveButton("去设置") { _, _ ->
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES
+                )
+                intent.data = Uri.parse("package:$packageName")
+                startActivity(intent)
+            }
+            .setNegativeButton("取消", null)
+            )
     }
 
     /**

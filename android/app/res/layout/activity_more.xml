@@ -26,13 +26,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/title_more"
-            android:textColor="@color/ink"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+        <!-- v2.7.1：页内 22sp“更多功能”大标题删掉（和顶栏标题重复，只留顶栏）。 -->
 
         <!-- ============ 分流规则 ============ -->
         <TextView
@@ -84,18 +78,24 @@
 
                 <RadioButton
                     android:id="@+id/rb_routing_lazy"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/mode_lazy_rules" />
 
                 <RadioButton
                     android:id="@+id/rb_routing_global"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/mode_global" />
 
                 <RadioButton
                     android:id="@+id/rb_routing_direct"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/mode_direct" />
@@ -111,6 +111,8 @@
 
             <CheckBox
                 android:id="@+id/cb_ad_block"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
@@ -134,11 +136,28 @@
                 android:textColor="@color/text_muted"
                 android:textSize="12sp" />
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="12dp"
-                android:background="@color/divider_light" />
+        </LinearLayout>
+
+        <!-- ============ 核心选择 ============ -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="16dp"
+            android:text="@string/section_core_choice"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <!-- v2.7.1：第一张大卡拆开——分流规则 / 核心选择 / 匿名使用统计 /
+             游戏加速各一张卡，组间不再只隔 1dp 分割线。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/card_fresh"
+            android:tag="glass_card"
+            android:orientation="vertical"
+            android:padding="14dp">
 
             <!-- 2b 步骤③：核心选择（默认核心 / 自研核）；自研核仅支持 VLESS+Reality 节点 -->
             <TextView
@@ -159,12 +178,16 @@
 
                 <RadioButton
                     android:id="@+id/rb_core_mihomo"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/core_mihomo" />
 
                 <RadioButton
                     android:id="@+id/rb_core_jc"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/core_jc_core" />
@@ -178,11 +201,26 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp" />
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="12dp"
-                android:background="@color/divider_light" />
+        </LinearLayout>
+
+        <!-- ============ 匿名使用统计 ============ -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="16dp"
+            android:text="@string/section_usage_stats"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/card_fresh"
+            android:tag="glass_card"
+            android:orientation="vertical"
+            android:padding="14dp">
 
             <!-- 2.6：匿名使用统计（opt-in，默认关闭；只上报约定的 5 个匿名场） -->
             <TextView
@@ -196,6 +234,8 @@
 
             <CheckBox
                 android:id="@+id/cb_usage_stats"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -209,11 +249,19 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="12dp"
-                android:background="@color/divider_light" />
+        </LinearLayout>
+
+        <!-- ============ 游戏加速 ============ -->
+        <!-- v2.7.1：这张卡只放游戏加速一组；tv_game_boost 本身就是
+             标题（“游戏加速：未开启”），不再另加分组标题。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/card_fresh"
+            android:tag="glass_card"
+            android:orientation="vertical"
+            android:padding="14dp">
 
             <TextView
                 android:id="@+id/tv_game_boost"
@@ -423,24 +471,32 @@
 
                 <RadioButton
                     android:id="@+id/rb_delay_auto"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/delay_mode_auto" />
 
                 <RadioButton
                     android:id="@+id/rb_delay_http"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/delay_mode_connect" />
 
                 <RadioButton
                     android:id="@+id/rb_delay_tcp"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/delay_mode_tcp" />
 
                 <RadioButton
                     android:id="@+id/rb_delay_icmp"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/delay_mode_icmp" />
@@ -455,24 +511,32 @@
 
                 <RadioButton
                     android:id="@+id/rb_delay_url_gstatic"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/delay_url_gstatic" />
 
                 <RadioButton
                     android:id="@+id/rb_delay_url_cloudflare"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Cloudflare" />
 
                 <RadioButton
                     android:id="@+id/rb_delay_url_apple"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Apple captive portal" />
 
                 <RadioButton
                     android:id="@+id/rb_delay_url_custom"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/label_custom_url" />
@@ -480,6 +544,8 @@
 
             <EditText
                 android:id="@+id/et_delay_url_custom"
+                android:textColor="@color/ink"
+                android:textColorHint="@color/text_muted"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -550,12 +616,16 @@
 
                 <RadioButton
                     android:id="@+id/rb_theme_light"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/theme_light" />
 
                 <RadioButton
                     android:id="@+id/rb_theme_dark"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
@@ -563,6 +633,8 @@
 
                 <RadioButton
                     android:id="@+id/rb_theme_system"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
@@ -628,12 +700,16 @@
 
                 <RadioButton
                     android:id="@+id/rb_lang_system"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/lang_follow_system" />
 
                 <RadioButton
                     android:id="@+id/rb_lang_zh"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
@@ -641,6 +717,8 @@
 
                 <RadioButton
                     android:id="@+id/rb_lang_en"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
@@ -648,6 +726,8 @@
 
                 <RadioButton
                     android:id="@+id/rb_lang_ja"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
@@ -655,6 +735,8 @@
 
                 <RadioButton
                     android:id="@+id/rb_lang_es"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
@@ -713,6 +795,8 @@
 
             <CheckBox
                 android:id="@+id/cb_toggle_sound"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -771,6 +855,8 @@
 
             <CheckBox
                 android:id="@+id/cb_aggregate"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
@@ -961,6 +1047,8 @@
 
                 <EditText
                     android:id="@+id/et_cap_gb"
+                android:textColor="@color/ink"
+                android:textColorHint="@color/text_muted"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="4dp"
@@ -972,6 +1060,8 @@
 
                 <EditText
                     android:id="@+id/et_threshold"
+                android:textColor="@color/ink"
+                android:textColorHint="@color/text_muted"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
@@ -1043,6 +1133,8 @@
 
             <CheckBox
                 android:id="@+id/cb_boot"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -1059,6 +1151,8 @@
             <!-- 切网自动重连（v2.6.0）：切 Wi-Fi/5G 时自动重建隧道 -->
             <CheckBox
                 android:id="@+id/cb_auto_reconnect"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -1175,6 +1269,8 @@
 
             <CheckBox
                 android:id="@+id/cb_sched"
+                android:textColor="@color/ink"
+                android:buttonTint="@color/radio_tint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -1920,6 +2016,28 @@
                 android:textColor="@color/ink" />
 
         </LinearLayout>
+        <!-- v2.7.1：手动检查软件更新（启动时只查一次且失败不吭声，
+             这里点了一定给明确结果：最新 / 有新版 / 失败原因）。 -->
+        <Button
+            android:id="@+id/btn_app_check_update"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/btn_secondary"
+            android:text="@string/action_check_update"
+            android:textColor="@color/ink" />
+
+        <TextView
+            android:id="@+id/tv_app_update_result"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="6dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <!-- 版本号：只显示版本号；连点 5 下弹出隐藏开关 -->
         <TextView
             android:id="@+id/tv_app_version"

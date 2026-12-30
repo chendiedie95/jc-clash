@@ -42,7 +42,7 @@ class AppUpdate private constructor() {
         const val APK_FILE = "app-update.apk"
 
         /** 当前版本（与 Manifest 的 versionName 一致）。 */
-        const val CURRENT_VERSION = "2.7.0"
+        const val CURRENT_VERSION = "2.7.1"
 
         /** 自己域名的 APK 直链（第二下载源；每次发版同步，和 GitHub 是同一文件）。 */
         const val OWN_APK_URL = "https://jian.loc.cc/JCGO.apk"
@@ -269,6 +269,23 @@ class AppUpdate private constructor() {
             if (cachedReady) return "ready"
             if (downloadError != null) return "fail:$downloadError"
             return if (wifiUnmetered) "auto" else "ask"
+        }
+
+        /**
+         * v2.7.1：手动检查更新的结果文案（纯函数，可单测）。
+         * 检查必须每次都给明确结果，不许悄悄没反应：
+         * - "latest"：已是最新版（带当前版本号）；
+         * - "new"：发现新版本（带 tag）；
+         * - "error" 或其他：检查更新失败 + 原因。
+         * 启动时那次检查只在 error 时弹这个（latest 静默、新版走横幅）。
+         */
+        @JvmStatic
+        fun checkResultText(status: String, tag: String?, error: String?): String {
+            return when (status) {
+                "latest" -> "已是最新版 v$CURRENT_VERSION"
+                "new" -> if (tag != null) "发现新版本 $tag" else "发现新版本"
+                else -> "检查更新失败：${error ?: "未知原因"}"
+            }
         }
 
         /**

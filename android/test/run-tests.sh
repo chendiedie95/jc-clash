@@ -136,6 +136,7 @@ PURE_BASES="
   test/AppUpdateTest
   test/CoreUpdateTest
   test/SubFetcherAuthTest
+  test/SubBypassTest
   test/BrowserSubImportTest
   test/FriendEventsTest
   test/HiddenFriendAlertTest
@@ -215,6 +216,9 @@ echo "== run SubFetcherAuthTest =="
 # 连 127.0.0.1（IPv4 映射地址），会被沙箱网络层拐到 IPv6 出口代理
 # 上，握手永远等不到响应；强制 IPv4 后回环直连才通。
 java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.SubFetcherAuthTest
+echo "== run SubBypassTest =="
+# 订阅绕开 VPN：mock 服务器回环真连要强制 IPv4。
+java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.SubBypassTest
 echo "== run BrowserSubImportTest =="
 # 浏览器导入订阅（过 Cloudflare 验证）：mock 服务器回环真连也要强制 IPv4。
 java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.BrowserSubImportTest

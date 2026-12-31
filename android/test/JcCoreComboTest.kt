@@ -259,7 +259,7 @@ object JcCoreComboTest {
             check(CoreFactory.create("jc-core", "自动选择", nodes) === MihomoCore, "自动选择应回落默认核心")
             check(CoreFactory.create("jc-core", "不存在", nodes) === MihomoCore, "节点不在表里应回落默认核心")
             check(CoreFactory.create("mihomo", "节点A", nodes) === MihomoCore, "默认核心选择应返回默认核心")
-            check(CoreFactory.create(null, "节点A", nodes) is JcCoreCombo, "没写选择默认走自研核（v2.7.0 起 null/空/未知值解析为 jc-core）")
+            check(CoreFactory.create(null, "节点A", nodes) === MihomoCore, "没写选择默认走默认核心 mihomo（2027-01-01 起 null/空/未知值解析为 mihomo）")
         } finally {
             CoreFactory.resetForTest()
         }

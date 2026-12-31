@@ -15,8 +15,9 @@ import com.jcclash.core.isJcCoreEligible
  * - 适配器守卫：JcCore 适配器启动时再查一遍，不适用回
  *   `ErrNodeNotEligible`（第 4 步接线）。
  *
- * 默认选择是自研核 jc-core（2026-12-29 用户定）：没存过选择的新用户
- * 和老用户升级后默认都走自研核；自研核不稳（启动失败）时
+ * 默认选择是默认核心 mihomo（2027-01-01 用户定改回）：没存过选择
+ * 的新用户和老用户升级后默认都走 mihomo；只有明确选了自研核
+ * （存的是 "jc-core"）的才走自研核；自研核不稳（启动失败）时
  * MiniVpnService.doStart 里自动回落到 mihomo，代理不断。
  * 纯 Kotlin，不依赖 Android API，可在 JVM 上单测。
  */
@@ -28,17 +29,17 @@ object CoreChoice {
     /** 默认核心：mihomo（全部协议；自研核不稳时的回落目标）。 */
     const val CHOICE_MIHOMO = "mihomo"
 
-    /** 自研核：jc-core（9 个协议，见 isJcCoreEligible；默认）。 */
+    /** 自研核：jc-core（9 个协议，见 isJcCoreEligible；须用户明确选择）。 */
     const val CHOICE_JC_CORE = "jc-core"
 
     /**
-     * 解析存下来的选择值：null / 空白 / 未知值一律当自研核（默认）。
-     * 只有字面 "mihomo" 才是默认核心。老用户升级后没存过选择，
-     * 默认从 mihomo 改成自研核；已明确选过 mihomo 的不受影响。
+     * 解析存下来的选择值：null / 空白 / 未知值一律当默认核心 mihomo。
+     * 只有字面 "jc-core" 才是自研核。已明确选过自研核的（存的是
+     * "jc-core"）不受影响，仍走自研核；没存过选择的默认走 mihomo。
      */
     @JvmStatic
     fun parseChoice(raw: String?): String {
-        return if (raw == CHOICE_MIHOMO) CHOICE_MIHOMO else CHOICE_JC_CORE
+        return if (raw == CHOICE_JC_CORE) CHOICE_JC_CORE else CHOICE_MIHOMO
     }
 
     /** 当前选择是不是自研核。 */

@@ -26,6 +26,29 @@ object CoreFactory {
     @Volatile
     var active: Core = MihomoCore
 
+    /**
+     * 自研核初始化失败时记下的原因（首次构造 `JcCore()` 即 native
+     * 加载 `libgojni.so` 失败时填；成功时为 null）。
+     * 真机首测闪退（2026-12-31，荣耀 V20）：`mobile.Mobile.new_()`
+     * 触发 gomobile 静态初始化（`System.loadLibrary("gojni")` +
+     * Go 运行时 init），失败时抛 `Error`（`UnsatisfiedLinkError` /
+     * `ExceptionInInitializerError`），`doStart` 只 catch `Exception`
+     * 接不住，进程直接死、App 日志里什么都不剩。修法：这里接住
+     * `Throwable` 回落 mihomo，并把原因留给界面显示。
+     */
+    @Volatile
+    var fallbackReason: String? = null
+        private set
+
+    /**
+     * 自研核构造失败过一次就不再重试 native 加载：同一台机器上
+     * `libgojni.so` 加载失败不是偶发，重试只会再崩一次。
+     * 用户切回 mihomo 再切回来也不会再试（除非进程重启）。
+     */
+    @Volatile
+    var comboFailed: Boolean = false
+        private set
+
     /** 引擎构造器（生产默认真实 JcCore；单测可换成假实现）。 */
     @JvmField
     var engineSupplier: () -> JcCore = { JcCore() }
@@ -53,6 +76,10 @@ object CoreFactory {
 
     /**
      * 按选择与选中节点选核心（工厂方法一处）。nodes 是结构化节点表。
+     *
+     * 自研核构造失败时（native 加载 / Go 初始化抛 `Error`）接住
+     * `Throwable` 回落 mihomo，不让 `Error` 冒到 `doStart` 外面把
+     * 进程杀掉；失败原因记在 `fallbackReason` 里给界面显示。
      */
     @JvmStatic
     fun create(
@@ -66,7 +93,36 @@ object CoreFactory {
         }
         val node = nodes.firstOrNull { it.name == selectedNode } ?: return MihomoCore
         if (!isJcCoreEligible(node)) return MihomoCore
-        return combo()
+        if (comboFailed) return MihomoCore
+        return try {
+            fallbackReason = null
+            combo()
+        } catch (t: Throwable) {
+            // native 加载失败不是偶发：记下原因、以后不再重试，直接回落。
+            // 注意：这里不能调 android.util.Log（JVM 单测里它是 Stub，
+            // 一调就抛 RuntimeException）；原因只记 fallbackReason，
+            // 真机上 MiniVpnService / 诊断页再读它记日志。
+            comboFailed = true
+            fallbackReason = shortReason(t)
+            MihomoCore
+        }
+    }
+
+    /**
+     * 失败原因一句话（给通知栏 / 状态页看，不贴整条堆栈）。
+     * `UnsatisfiedLinkError` 说明 .so 没加载上，`ExceptionInInitializerError`
+     * 说明 gomobile 静态初始化里 Go 运行时 init 失败。
+     */
+    @JvmStatic
+    fun shortReason(t: Throwable): String {
+        val msg = t.message?.takeIf { it.isNotBlank() } ?: ""
+        val kind = when (t) {
+            is UnsatisfiedLinkError -> "自研核 native 库加载失败"
+            is ExceptionInInitializerError -> "自研核初始化失败"
+            is NoClassDefFoundError -> "自研核组件缺失"
+            else -> "自研核启动失败"
+        }
+        return if (msg.isEmpty()) kind else "$kind（$msg）"
     }
 
     /**
@@ -89,5 +145,7 @@ object CoreFactory {
         cachedCombo = null
         active = MihomoCore
         engineSupplier = { JcCore() }
+        fallbackReason = null
+        comboFailed = false
     }
 }

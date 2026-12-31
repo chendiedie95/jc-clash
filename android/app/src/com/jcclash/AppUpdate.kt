@@ -42,7 +42,7 @@ class AppUpdate private constructor() {
         const val APK_FILE = "app-update.apk"
 
         /** 当前版本（与 Manifest 的 versionName 一致）。 */
-        const val CURRENT_VERSION = "2.7.2"
+        const val CURRENT_VERSION = "2.7.3"
 
         /** 自己域名的 APK 直链（第二下载源；每次发版同步，和 GitHub 是同一文件）。 */
         const val OWN_APK_URL = "https://jian.loc.cc/JCGO.apk"

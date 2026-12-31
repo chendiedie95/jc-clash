@@ -23,6 +23,34 @@ class NetGuard private constructor() {
     /** 白名单里的地址被拦下时抛这个异常，调用方按“已拦截”处理。 */
     class BlockedException(host: String?) : Exception("不在白名单，已拦截：$host")
 
+    /**
+     * 一条联网记录拆出来的结构（供“更多”页列表行用）。
+     * 注意：必须是 NetGuard 的直接嵌套类（`NetGuard.NetlogEntry`），
+     * 不能放进 companion object——放 companion 里 MoreActivity
+     * 的 `NetGuard.NetlogEntry` 引用就解析不到，整包编不过
+     * （2026-12-31 联网记录改版时踩过）。
+     */
+    data class NetlogEntry(
+        /** 原始整行（点开弹窗里复制用）。 */
+        val raw: String,
+        /** yyyy-MM-dd HH:mm:ss，行首 19 个字符。 */
+        val timestamp: String,
+        /** 类型，如“测速 TCP”“订阅更新”。 */
+        val category: String,
+        /** 地址，如 hax.jccio.com、127.0.0.1:9090。 */
+        val host: String,
+        /** 备注，如“直连握手”“成功”“失败 …”，可能为空。 */
+        val note: String
+    ) {
+        /** 行里只取时间部分（HH:mm:ss），列表行左侧显示用。 */
+        val timeOnly: String
+            get() = if (timestamp.length >= 19) timestamp.substring(11, 19) else timestamp
+
+        /** 这条是不是失败/被拦截（备注里含“失败”或“[已拦截]”）。 */
+        val isProblem: Boolean
+            get() = note.contains("失败") || note.contains("[已拦截]")
+    }
+
     companion object {
         /** 固定白名单（小写 host）。订阅地址的 host 是用户输入的，动态放行。 */
         private val FIXED_HOSTS: Set<String> = setOf(
@@ -130,6 +158,58 @@ class NetGuard private constructor() {
             val all = readAll(if (dir == null) null else File(dir, LOG_FILE))
             if (all.size <= n) return all
             return ArrayList(all.subList(all.size - n, all.size))
+        }
+
+        /**
+         * 把一行联网记录拆成 NetlogEntry。
+         * 行格式是 record() 写的：`yyyy-MM-dd HH:mm:ss 类型 地址 [备注]`。
+         * 类型里只有“测速 TCP”“测速 ICMP”是两个词，其余都一个词，
+         * 先认这两个，再按“第一个词是类型、第二个词是地址”拆。
+         * 拆不出来（太短、时间戳不对）返回 null，调用方跳过这行。
+         */
+        @JvmStatic
+        fun parseLine(line: String?): NetlogEntry? {
+            if (line == null || line.length < 20) return null
+            val ts = line.substring(0, 19)
+            // 时间戳须是 yyyy-MM-dd HH:mm:ss 的样子，否则不是联网记录
+            if (ts[4] != '-' || ts[7] != '-' || ts[10] != ' ' ||
+                ts[13] != ':' || ts[16] != ':'
+            ) return null
+            val rest = line.substring(20).trim()
+            if (rest.isEmpty()) return null
+            val parts = rest.split(" ")
+            if (parts.isEmpty()) return null
+            val category: String
+            val hostIdx: Int
+            if (parts.size >= 3 && parts[0] == "测速" &&
+                (parts[1] == "TCP" || parts[1] == "ICMP")
+            ) {
+                category = parts[0] + " " + parts[1]
+                hostIdx = 2
+            } else {
+                category = parts[0]
+                hostIdx = 1
+            }
+            // 没地址就是坏行（record() 写的行一定有地址），跳过。
+            if (parts.size <= hostIdx) return null
+            val host = parts[hostIdx]
+            val note = if (parts.size > hostIdx + 1) {
+                parts.subList(hostIdx + 1, parts.size).joinToString(" ")
+            } else {
+                ""
+            }
+            return NetlogEntry(line, ts, category, host, note)
+        }
+
+        /** 读最近 n 条记录并拆成结构（时间正序，拆坏的行跳过）。 */
+        @JvmStatic
+        fun readRecentParsed(dir: File?, n: Int): List<NetlogEntry> {
+            val out = ArrayList<NetlogEntry>()
+            for (l in readRecent(dir, n)) {
+                val e = parseLine(l)
+                if (e != null) out.add(e)
+            }
+            return out
         }
 
         /** 被拦截过的次数。 */

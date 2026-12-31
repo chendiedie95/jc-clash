@@ -132,6 +132,7 @@ PURE_BASES="
   test/V234Test
   test/ParserConfigTest
   test/MoreFeaturesTest
+  test/NetlogParseTest
   test/AppUpdateTest
   test/CoreUpdateTest
   test/SubFetcherAuthTest
@@ -203,6 +204,8 @@ echo "== run ParserConfigTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.ParserConfigTest
 echo "== run MoreFeaturesTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.MoreFeaturesTest
+echo "== run NetlogParseTest =="
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.NetlogParseTest
 echo "== run AppUpdateTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.AppUpdateTest
 echo "== run CoreUpdateTest =="

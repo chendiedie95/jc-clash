@@ -574,15 +574,23 @@ class MiniVpnService : VpnService() {
             }
             running = true
             lastError = null
-            updateNotification(
-                "运行中 · " + node + if (proxyMode) "（代理模式 7890 端口）" else ""
-            )
+            // 自研核初始化失败已回落 mihomo 时，通知栏里写清楚，
+            // 免得用户以为自研核在跑（真机首测闪退 2026-12-31 的教训：
+            // 回落必须可见，不然用户还以为是自研核在跑）。
+            val fallbackNote = CoreFactory.fallbackReason?.let { "（自研核不可用，已回落 mihomo：$it）" } ?: ""
+            val modeNote = if (proxyMode) "（代理模式 7890 端口）" else ""
+            updateNotification("运行中 · " + node + modeNote + fallbackNote)
             sendState()
             // v2.3.4：通知栏实时速度（每 2 秒采样核心累计流量，上下行分开显示）
             startSpeedThread(node)
             // v2.6.0：核心心跳（每 30 秒探一次，连续两次探不到自动重启）。
             startHeartbeat()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // 接住 Throwable 不只是 Exception：自研核 native 加载失败
+            // 抛的是 Error（UnsatisfiedLinkError / ExceptionInInitializerError），
+            // 只 catch Exception 接不住，Error 会冒出 doStart 线程杀掉整个进程
+            // ——这就是真机首测闪退（2026-12-31，荣耀 V20）的根因。
+            // 这里接住后按正常启动失败处理（写 lastError、停服务），不闪退。
             // 过期线程的失败不许碰新一代服务：不写 lastError、不 stopSelf
             //（会把刚重开的新服务杀掉）；服务已经在停/停了，直接返回。
             if (!lifecycle.isCurrent(token)) {

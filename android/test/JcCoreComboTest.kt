@@ -259,10 +259,31 @@ object JcCoreComboTest {
             check(CoreFactory.create("jc-core", "自动选择", nodes) === MihomoCore, "自动选择应回落默认核心")
             check(CoreFactory.create("jc-core", "不存在", nodes) === MihomoCore, "节点不在表里应回落默认核心")
             check(CoreFactory.create("mihomo", "节点A", nodes) === MihomoCore, "默认核心选择应返回默认核心")
-            check(CoreFactory.create(null, "节点A", nodes) === MihomoCore, "没写选择应返回默认核心")
+            check(CoreFactory.create(null, "节点A", nodes) is JcCoreCombo, "没写选择默认走自研核（v2.7.0 起 null/空/未知值解析为 jc-core）")
         } finally {
             CoreFactory.resetForTest()
         }
+
+        // ---- 工厂回落：自研核 native 加载失败时不抛、回落 mihomo ----
+        // 真机首测闪退（2026-12-31，荣耀 V20）：`mobile.Mobile.new_()`
+        // 触发 gomobile 静态初始化，`System.loadLibrary("gojni")` 失败抛
+        // UnsatisfiedLinkError（Error 不是 Exception），doStart 接不住，
+        // 进程直接死、App 日志里什么都不剩。这里验工厂接住 Throwable 回落。
+        CoreFactory.engineSupplier = { throw UnsatisfiedLinkError("dlopen failed: library \"libgojni.so\" not found") }
+        try {
+            val fallen = CoreFactory.create("jc-core", "节点A", nodes)
+            check(fallen === MihomoCore, "native 加载失败时工厂应回落默认核心、不抛")
+            check(CoreFactory.fallbackReason != null, "回落原因应记下来给界面显示")
+            check(CoreFactory.fallbackReason!!.contains("native"), "回落原因应说明是 native 库加载失败")
+            check(CoreFactory.comboFailed, "构造失败后应记下不再重试")
+            val fallen2 = CoreFactory.create("jc-core", "节点A", nodes)
+            check(fallen2 === MihomoCore, "失败过一次后再次创建应直接回落、不再试 native 加载")
+            check(CoreFactory.shortReason(UnsatisfiedLinkError("x")).contains("native"), "shortReason 应识别 UnsatisfiedLinkError")
+            check(CoreFactory.shortReason(ExceptionInInitializerError()).contains("初始化"), "shortReason 应识别 ExceptionInInitializerError")
+        } finally {
+            CoreFactory.resetForTest()
+        }
+        check(CoreFactory.fallbackReason == null && !CoreFactory.comboFailed, "resetForTest 应清掉回落状态")
 
         // ---- 组合生命周期（假引擎 + 假前端） ----
         val homeDir = File.createTempFile("jccombo", "").let {

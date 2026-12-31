@@ -2,6 +2,8 @@ package com.jcclash
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -11,11 +13,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
@@ -58,6 +65,9 @@ class MoreActivity : Activity() {
     private lateinit var tvGameBoost: TextView
     private lateinit var tvDiag: TextView
     private lateinit var tvNetlog: TextView
+    /** 联网记录列表（有记录时显示，没记录时藏起来、只留上面那行空提示）。 */
+    private lateinit var lvNetlog: ListView
+    private lateinit var netlogAdapter: NetlogAdapter
     private lateinit var tvNetWhitelist: TextView
     private lateinit var btnDiag: Button
     private lateinit var cbAggregate: CheckBox
@@ -107,6 +117,16 @@ class MoreActivity : Activity() {
         tvGameBoost = findViewById(R.id.tv_game_boost)
         tvDiag = findViewById(R.id.tv_diag)
         tvNetlog = findViewById(R.id.tv_netlog)
+        lvNetlog = findViewById(R.id.lv_netlog)
+        netlogAdapter = NetlogAdapter()
+        lvNetlog.adapter = netlogAdapter
+        // 点一行 → 弹详情 + 复制（整条记录 / 只复制地址）。
+        lvNetlog.onItemClickListener =
+            AdapterView.OnItemClickListener { _, _, pos, _ ->
+                val e = netlogAdapter.getItem(pos) as? NetGuard.NetlogEntry
+                    ?: return@OnItemClickListener
+                showNetlogDetail(e)
+            }
         tvNetWhitelist = findViewById(R.id.tv_net_whitelist)
         btnDiag = findViewById(R.id.btn_diag)
         cbAggregate = findViewById(R.id.cb_aggregate)
@@ -2540,14 +2560,108 @@ class MoreActivity : Activity() {
             tvNetWhitelist.text = NetGuard.whitelistText()
             tvNetWhitelist.setTextColor(resources.getColor(R.color.text_muted))
         }
-        val recent = NetGuard.readRecent(filesDir, 15)
-        if (recent.isEmpty()) {
+        val entries = NetGuard.readRecentParsed(filesDir, 15)
+        if (entries.isEmpty()) {
             tvNetlog.text = "还没有联网记录"
+            tvNetlog.visibility = View.VISIBLE
+            lvNetlog.visibility = View.GONE
             return
         }
-        val sb = StringBuilder()
-        for (l in recent) sb.append(l).append("\n")
-        tvNetlog.text = sb.toString().trim()
+        tvNetlog.visibility = View.GONE
+        lvNetlog.visibility = View.VISIBLE
+        netlogAdapter.setEntries(entries)
+        // 列表在 ScrollView 里，自己不滚：按行数把高度算满，外层负责滚。
+        lvNetlog.post { setListViewHeightBasedOnChildren(lvNetlog) }
+    }
+
+    /** 点一行联网记录：弹详情，选复制整条还是只复制地址。 */
+    private fun showNetlogDetail(e: NetGuard.NetlogEntry) {
+        val detail = "时间：" + e.timestamp + "\n类型：" + e.category +
+            "\n地址：" + e.host +
+            if (e.note.isEmpty()) "" else "\n备注：" + e.note
+        val items = arrayOf("复制整条记录", "复制地址")
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle(e.host.ifEmpty { e.category })
+            .setMessage(detail)
+            .setItems(items) { _, which ->
+                val text = if (which == 0) e.raw else e.host
+                if (text.isEmpty()) {
+                    Toast.makeText(this, "没什么可复制的", Toast.LENGTH_SHORT).show()
+                    return@setItems
+                }
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("联网记录", text))
+                Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("关闭", null)
+        )
+    }
+
+    /** ListView 塞进 ScrollView 时高度只量第一行，手动按全部行高撑满。 */
+    private fun setListViewHeightBasedOnChildren(lv: ListView) {
+        val adapter = lv.adapter ?: return
+        if (adapter.count == 0) return
+        var totalHeight = 0
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(
+            lv.width, View.MeasureSpec.EXACTLY
+        )
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(
+            0, View.MeasureSpec.UNSPECIFIED
+        )
+        for (i in 0 until adapter.count) {
+            val item = adapter.getView(i, null, lv)
+            item.measure(widthSpec, heightSpec)
+            totalHeight += item.measuredHeight
+        }
+        val params = lv.layoutParams
+        params.height = totalHeight + lv.dividerHeight * (adapter.count - 1)
+        lv.layoutParams = params
+    }
+
+    /** 联网记录列表：一行横排（时间 | 类型 | 地址 | 备注），失败/拦截备注变红。 */
+    private inner class NetlogAdapter : BaseAdapter() {
+        private val items = ArrayList<NetGuard.NetlogEntry>()
+
+        fun setEntries(entries: List<NetGuard.NetlogEntry>) {
+            items.clear()
+            items.addAll(entries)
+            notifyDataSetChanged()
+        }
+
+        override fun getCount(): Int {
+            return items.size
+        }
+
+        override fun getItem(position: Int): Any? {
+            return items[position]
+        }
+
+        override fun getItemId(position: Int): Long {
+            return position.toLong()
+        }
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            var v = convertView
+            if (v == null) {
+                v = LayoutInflater.from(this@MoreActivity)
+                    .inflate(R.layout.item_netlog, parent, false)
+            }
+            val e = items[position]
+            val tvTime = v.findViewById<TextView>(R.id.tv_netlog_time)
+            val tvCategory = v.findViewById<TextView>(R.id.tv_netlog_category)
+            val tvHost = v.findViewById<TextView>(R.id.tv_netlog_host)
+            val tvNote = v.findViewById<TextView>(R.id.tv_netlog_note)
+            tvTime.text = e.timeOnly
+            tvCategory.text = e.category
+            tvHost.text = e.host
+            tvNote.text = e.note
+            tvNote.setTextColor(
+                resources.getColor(
+                    if (e.isProblem) R.color.red_warn else R.color.text_muted
+                )
+            )
+            return v
+        }
     }
 
     // ---- 出口信息 ----

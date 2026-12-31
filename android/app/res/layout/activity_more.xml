@@ -1605,6 +1605,9 @@
                 android:textColor="@color/text_muted"
                 android:textSize="12sp" />
 
+            <!-- 联网记录：有记录时是可点行的列表（点一行弹详情 + 复制），
+                 没记录时只显示上面这行空提示。列表高度由代码按行数算好，
+                 外层 ScrollView 负责滚，列表自己不滚。 -->
             <TextView
                 android:id="@+id/tv_netlog"
                 android:layout_width="match_parent"
@@ -1613,6 +1616,15 @@
                 android:text="@string/net_log_empty"
                 android:textColor="@color/ink"
                 android:textSize="14sp" />
+
+            <ListView
+                android:id="@+id/lv_netlog"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="0dp"
+                android:visibility="gone" />
 
             <Button
                 android:id="@+id/btn_netlog_refresh"

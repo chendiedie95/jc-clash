@@ -260,6 +260,9 @@ class MainActivity : Activity() {
         connectedSinceMs = prefs.getLong("connected_since_ms", 0L)
         // 防后门：联网记录写到本机 files 目录（订阅/出口/诊断共用）
         SubFetcher.setLogDir(filesDir)
+        // 订阅直连绕开 VPN：订阅拉取的 socket 经 VpnService.protect
+        // 保护、不走 TUN（VPN 开着时订阅更新也不受节点故障牵连）。
+        SubFetcher.setSocketProtector { MiniVpnService.protectSocket(it) }
         ExitInfo.setLogDir(filesDir)
         DiagnosisRunner.setLogDir(filesDir)
         // 多订阅：老版本只有一条订阅时迁移成第 0 条

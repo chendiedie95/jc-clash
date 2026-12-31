@@ -4,9 +4,13 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.Socket
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * 下载订阅文本。纯 Kotlin（不依赖 Android API），主界面与后台
@@ -37,6 +41,55 @@ class SubFetcher private constructor() {
         @JvmField val userinfo: String?
     )
 
+    /**
+     * 给 HttpsURLConnection 用的 SSLSocketFactory 包装：建出来的
+     * 每个 socket 先经 protector 保护（VpnService.protect）再返回，
+     * 保护发生在 connect 之前，所以流量不进 TUN。delegate 是系统
+     * 默认工厂（或单测里注入的 mock 信任工厂），TLS 行为与原来一致。
+     * 纯 JVM API（java.net / javax.net.ssl），可在 JVM 上单测。
+     */
+    class ProtectingSSLSocketFactory(
+        private val delegate: SSLSocketFactory,
+        private val protector: (Socket) -> Boolean
+    ) : SSLSocketFactory() {
+
+        private fun guard(s: Socket): Socket {
+            // 保护失败也不抛：照常用这个 socket，只是仍走 VPN（老行为）。
+            runCatching { protector(s) }
+            return s
+        }
+
+        override fun getDefaultCipherSuites(): Array<String> =
+            delegate.defaultCipherSuites
+
+        override fun getSupportedCipherSuites(): Array<String> =
+            delegate.supportedCipherSuites
+
+        override fun createSocket(
+            s: Socket?, host: String?, port: Int, autoClose: Boolean
+        ): Socket {
+            if (s != null) guard(s)
+            return guard(delegate.createSocket(s, host, port, autoClose))
+        }
+
+        override fun createSocket(host: String?, port: Int): Socket =
+            guard(delegate.createSocket(host, port))
+
+        override fun createSocket(
+            host: String?, port: Int, localHost: InetAddress?, localPort: Int
+        ): Socket = guard(delegate.createSocket(host, port, localHost, localPort))
+
+        override fun createSocket(host: InetAddress?, port: Int): Socket =
+            guard(delegate.createSocket(host, port))
+
+        override fun createSocket(
+            address: InetAddress?, port: Int,
+            localAddress: InetAddress?, localPort: Int
+        ): Socket = guard(delegate.createSocket(address, port, localAddress, localPort))
+
+        override fun createSocket(): Socket = guard(delegate.createSocket())
+    }
+
     companion object {
         const val USER_AGENT = "JCClash/2.0"
 
@@ -50,6 +103,30 @@ class SubFetcher private constructor() {
         @JvmStatic
         fun setLogDir(dir: File?) {
             logDir = dir
+        }
+
+        /**
+         * 订阅直连绕开 VPN 的 socket 保护钩子（2027-01-01 订阅 bypass）。
+         *
+         * 问题：VPN（TUN）开着时，手机全部流量都被 TUN 接管走代理，包括
+         * 本 App 自己拉订阅的请求——于是订阅更新走 mihomo → VLESS 节点
+         * → 订阅服务器；节点一挂订阅也拉不下来，想靠更新订阅修节点都
+         * 修不了（先有鸡先有蛋）。修法：订阅连接的 socket 经
+         * VpnService.protect() 保护后不走 TUN、直连订阅服务器。
+         *
+         * 本类是纯 Kotlin（不依赖 Android API），protect 由 Android 侧
+         * 注入：MiniVpnService 在 onCreate、MainActivity 在启动时调
+         * setSocketProtector { MiniVpnService.protectSocket(it) }。
+         * 钩子为 null 时走老行为（不保护，订阅仍走 VPN）。保护返回
+         * false 时也不让下载失败——socket 照常连，只是仍走 VPN。
+         */
+        @Volatile
+        var socketProtector: ((Socket) -> Boolean)? = null
+            private set
+
+        @JvmStatic
+        fun setSocketProtector(protector: ((Socket) -> Boolean)?) {
+            socketProtector = protector
         }
 
         /** 跳转是否安全：只许同站 https（纯函数，可单测）。 */
@@ -182,6 +259,21 @@ class SubFetcher private constructor() {
             try {
                 for (hop in 0..MAX_REDIRECTS) {
                     conn = url.openConnection() as HttpURLConnection
+                    // 订阅直连绕开 VPN：钩子已注入时，给 HttpsURLConnection
+                    // 换上保护型 SSLSocketFactory，建出来的 socket 先
+                    // protect 再连，流量不进 TUN。只走 https，这里 conn
+                    // 一定是 HttpsURLConnection；每跳都设（跳转开新连接）。
+                    val protector = socketProtector
+                    if (protector != null && conn is HttpsURLConnection) {
+                        // delegate 取连接自己的工厂（不是 SSLSocketFactory
+                        // .getDefault()）：后者是 JVM 默认，拿不到调用方
+                        // 经 setDefaultSSLSocketFactory 设的工厂（单测里
+                        // 的 mock 信任工厂就是这么设的），包起来会丢信任
+                        // 链、握手失败。真机上两者是同一个系统默认工厂。
+                        conn.sslSocketFactory = ProtectingSSLSocketFactory(
+                            conn.sslSocketFactory, protector
+                        )
+                    }
                     conn.connectTimeout = 15000
                     conn.readTimeout = 15000
                     conn.instanceFollowRedirects = false

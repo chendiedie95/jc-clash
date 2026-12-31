@@ -24,6 +24,7 @@ import com.jcclash.core.CoreState
 import com.jcclash.core.MihomoCore
 import io.github.oviron.libmihomo.TunInterface
 import java.io.File
+import java.net.Socket
 import org.json.JSONObject
 
 /**
@@ -69,6 +70,28 @@ class MiniVpnService : VpnService() {
         @JvmField
         @Volatile
         var protectFailCount: Int = 0
+
+        /**
+         * 当前在跑的服务实例（订阅 bypass 用：protectSocket 要调实例方法
+         * VpnService.protect(Socket)；服务没在跑时为 null，protect 返回
+         * false——反正 VPN 没开，流量本来就不进 TUN）。
+         */
+        @Volatile
+        private var instance: MiniVpnService? = null
+
+        /**
+         * 保护一个 socket 不走 TUN（供 SubFetcher 的订阅直连钩子用）。
+         * 服务没在跑时返回 false。不要在主线程调——protect 是 binder
+         * 调用，订阅下载在后台线程做，正合适。
+         */
+        @JvmStatic
+        fun protectSocket(socket: Socket): Boolean {
+            return try {
+                instance?.protect(socket) ?: false
+            } catch (e: Exception) {
+                false
+            }
+        }
 
         /**
          * protect 连续失败达到这个次数就自动停代理（防环路烧机）：
@@ -204,6 +227,11 @@ class MiniVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
+        // 订阅直连绕开 VPN：订阅拉取的 socket 经 protect 保护、不走
+        // TUN，VPN 开着时订阅更新也不受节点故障牵连（2027-01-01 订阅
+        // bypass）。MainActivity 启动时也设一次（服务没起来时先占位）。
+        SubFetcher.setSocketProtector { protectSocket(it) }
         createChannel()
         // 切网自动重连：监听默认网络变化（v2.6.0；只在代理在跑时触发）。
         registerNetworkCallback()
@@ -484,7 +512,7 @@ class MiniVpnService : VpnService() {
             )
             CoreFactory.setActive(core)
             coreFallbackNote = null
-            // 自研核不稳自动回落：默认是自研核，启动失败（引擎起不来、
+            // 自研核不稳自动回落：用户明确选了自研核时，启动失败（引擎起不来、
             // SOCKS5 入口没起来、配置重写失败等）时不直接判死刑，改用
             // 默认核心 mihomo 再试一次，代理不断；只在自研核模式下回落，
             // 默认核心本身失败就按原路报错。回落原因记到 coreFallbackNote，
@@ -611,6 +639,7 @@ class MiniVpnService : VpnService() {
     override fun onDestroy() {
         // 先作废启动凭证 + 写 running = false（在停 TUN 之前，界面立刻能翻），
         // 再停 TUN（带 1.2 秒上限，native 卡住也不堵死 onDestroy）。
+        instance = null
         lifecycle.requestStop()
         running = false
         stopSpeedThread()

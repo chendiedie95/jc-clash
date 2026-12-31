@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Skylark 卡片：深灰底、16dp 圆角（服务器卡片 / 模式卡片 / 上下行卡片共用）。 -->
+<!-- Skylark 卡片：按主题的底色、16dp 圆角（服务器卡片 / 模式卡片 / 上下行卡片共用）。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners android:radius="16dp" />

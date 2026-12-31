@@ -1,6 +1,7 @@
 package com.jcclash
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.ViewGroup
@@ -51,6 +52,12 @@ class BrowserSubImportActivity : Activity() {
     private var targetHost: String? = null
     /** 已经成功回传并 finish 了，后到的回调不再处理。 */
     private var finished = false
+
+    // v2.7.2：补上与其他 Activity 一致的主题 + 语言包装（之前是唯一
+    // 没重写 attachBaseContext 的 Activity，深浅档切了这里还跟系统走）。
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleApplier.wrap(ThemeMode.wrap(newBase)))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -54,6 +54,17 @@ object SkinApplier {
         return skin.id == "green" || skin.id == "purple"
     }
 
+    /**
+     * 背景用的皮肤（v2.7.2 深浅收敛）：深浅只由主题档（ThemeMode.isNight）
+     * 定，皮肤只管主色。浅色档下深色皮肤（墨绿/暗夜紫）的深底渐变与
+     * 深色次字不能再用，改走清新蓝的浅底渐变与浅色次字；主色
+     * （accent）仍用用户选的皮肤，不动。
+     */
+    @JvmStatic
+    fun backgroundSkin(skin: BeautyKit.Skin, dark: Boolean): BeautyKit.Skin {
+        return if (!dark && skinIsDark(skin)) BeautyKit.skinOrDefault("blue") else skin
+    }
+
     /** 底渐变 drawable（160°，三色）。 */
     @JvmStatic
     fun bgGradient(skin: BeautyKit.Skin): GradientDrawable {
@@ -157,8 +168,9 @@ object SkinApplier {
         prefs: SharedPreferences,
         dialog: android.app.AlertDialog
     ): android.app.AlertDialog {
-        val skin = currentSkin(prefs)
-        val dark = skinIsDark(skin) || isSystemDark(context)
+        // v2.7.2：弹窗深浅只跟主题档走（ThemeMode.isNight），不再
+        // 因为选了墨绿/暗夜紫皮肤就出深色弹窗。
+        val dark = ThemeMode.isNight(context)
         val mode = currentGlassMode(prefs)
         val w = dialog.window
         if (w != null) {
@@ -200,12 +212,10 @@ object SkinApplier {
         return d
     }
 
-    /** 系统是不是深色模式（跟随系统主题时用）。 */
+    /** 系统是不是深色模式（跟随系统主题时用；与 ThemeMode.isNight 同义）。 */
     @JvmStatic
     fun isSystemDark(context: Context): Boolean {
-        val night = context.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK
-        return night == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return ThemeMode.isNight(context)
     }
 
     /**
@@ -379,7 +389,11 @@ object SkinApplier {
         density = context.resources.displayMetrics.density
         val skin = currentSkin(prefs)
         val glass = currentGlassMode(prefs)
-        val dark = skinIsDark(skin) || darkMode
+        // v2.7.2：深浅只由调用方传进来的主题档（darkMode）定，皮肤不再
+        // 参与深浅判定；底渐变与次字色走 backgroundSkin（浅色档 + 深色
+        // 皮肤时改走清新蓝浅底），主色仍用用户选的皮肤。
+        val dark = darkMode
+        val bgSkin = backgroundSkin(skin, dark)
         currentAccent = GlassKit.parseColor(skin.accent, 0xFF2F7CF6.toInt())
         // 背景层：玻璃开时画渐变 + 光斑，关时画纯底色
         val bg = root.getChildAt(0)
@@ -387,18 +401,18 @@ object SkinApplier {
             bg.mode = glass
             bg.dark = dark
             bg.bgColors = intArrayOf(
-                GlassKit.parseColor(skin.bgTop, 0xFFDCEBFF.toInt()),
-                GlassKit.parseColor(skin.bgMid, 0xFFF4F8FF.toInt()),
-                GlassKit.parseColor(skin.bgBottom, 0xFFE9F6FF.toInt())
+                GlassKit.parseColor(bgSkin.bgTop, 0xFFDCEBFF.toInt()),
+                GlassKit.parseColor(bgSkin.bgMid, 0xFFF4F8FF.toInt()),
+                GlassKit.parseColor(bgSkin.bgBottom, 0xFFE9F6FF.toInt())
             )
             bg.invalidate()
         } else {
-            root.background = bgGradient(skin)
+            root.background = bgGradient(bgSkin)
         }
         // 标题 “Go” 一词走主色，副标题走次字色
         titleGo?.setTextColor(currentAccent)
         subtitle?.setTextColor(
-            GlassKit.parseColor(skin.secondary, 0xFF5A6B85.toInt())
+            GlassKit.parseColor(bgSkin.secondary, 0xFF5A6B85.toInt())
         )
         // 2.7：打了 glass_card / glass_menu tag 的卡片（流量卡片、订阅菜单、
         // 更新横幅）按档位换玻璃背景；XML 只给了浅色玻璃，深色与完整档靠这里覆盖
@@ -411,7 +425,10 @@ object SkinApplier {
         density = context.resources.displayMetrics.density
         val skin = currentSkin(prefs)
         val glass = currentGlassMode(prefs)
-        val dark = skinIsDark(skin) || isSystemDark(context)
+        // v2.7.2：深浅只跟主题档走（ThemeMode.isNight），皮肤不再参与；
+        // 底渐变走 backgroundSkin（浅色档 + 深色皮肤时改走清新蓝浅底）。
+        val dark = ThemeMode.isNight(context)
+        val bgSkin = backgroundSkin(skin, dark)
         currentAccent = GlassKit.parseColor(skin.accent, 0xFF2F7CF6.toInt())
         // root 是 android.R.id.content，第一层子 View 是布局根 FrameLayout
         val frame = (root as? ViewGroup)?.getChildAt(0) as? ViewGroup
@@ -420,14 +437,14 @@ object SkinApplier {
             bg.mode = glass
             bg.dark = dark
             bg.bgColors = intArrayOf(
-                GlassKit.parseColor(skin.bgTop, 0xFFDCEBFF.toInt()),
-                GlassKit.parseColor(skin.bgMid, 0xFFF4F8FF.toInt()),
-                GlassKit.parseColor(skin.bgBottom, 0xFFE9F6FF.toInt())
+                GlassKit.parseColor(bgSkin.bgTop, 0xFFDCEBFF.toInt()),
+                GlassKit.parseColor(bgSkin.bgMid, 0xFFF4F8FF.toInt()),
+                GlassKit.parseColor(bgSkin.bgBottom, 0xFFE9F6FF.toInt())
             )
             bg.invalidate()
             applyGlassBackgrounds(frame, dark, glass)
         } else {
-            root.background = bgGradient(skin)
+            root.background = bgGradient(bgSkin)
         }
     }
 

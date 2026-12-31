@@ -97,6 +97,7 @@ PURE_BASES="
   app/src/com/jcclash/ConfigCompat
   app/src/com/jcclash/GeoUpdate
   app/src/com/jcclash/LinkConvert
+  app/src/com/jcclash/MiniJson
   app/src/com/jcclash/DelayQueue
   app/src/com/jcclash/MemoryWatchdog
   app/src/com/jcclash/core/CoreApi
@@ -155,6 +156,8 @@ PURE_BASES="
   test/BackupTest
   test/NodeUriTest
   test/ScanQrTest
+  test/SubFormats272Test
+  test/PerfBench272Test
   test/GenTestConfig
 "
 KT_SOURCES=()
@@ -276,6 +279,12 @@ echo "== run MihomoCoreTest =="
 java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$AAR_CLASSES:$ANDROID_JAR" com.jcclash.MihomoCoreTest
 echo "== run JcCoreTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$JC_CORE_CLASSES:$ANDROID_JAR" com.jcclash.JcCoreTest
+echo "== run SubFormats272Test =="
+# v2.7.2：订阅格式扩展（sing-box JSON / URI 列表 / SIP008 / Surge [Proxy]）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.SubFormats272Test
+echo "== run PerfBench272Test =="
+# v2.7.2：性能回归（地区识别缓存 / 查表 / 批量可用率与批量记录；耗时只打印）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.PerfBench272Test
 echo "== run JcCoreComboTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$JC_CORE_CLASSES:$ANDROID_JAR" com.jcclash.JcCoreComboTest
 echo "JVM TESTS OK"

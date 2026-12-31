@@ -10,7 +10,9 @@
     <color name="sky_blue_dark">#3E9BDC</color>
     <color name="sky_blue_light">#1B3A52</color>
     <color name="ink">#E8EDF7</color>
-    <color name="text_muted">#7A8699</color>
+    <!-- v2.7.2：12sp 说明文字在深色卡片上对比度不足（#7A8699 约 4.0:1），
+         调亮到 #8A97B0（约 4.9:1），与 text_secondary 同值。 -->
+    <color name="text_muted">#8A97B0</color>
     <color name="green_on">#34D399</color>
     <color name="gray_off">#6B7280</color>
     <color name="red_warn">#F87171</color>
@@ -45,4 +47,29 @@
          白底；现在夜间解析成深色填充 #8C1A2338 / 深色边框。 -->
     <color name="glass_card_light">#8C1A2338</color>
     <color name="glass_border_light">#1FFFFFFF</color>
+    <!-- v2.7.2：补齐夜间缺失的液态玻璃色（浅色值在 values/colors.xml）：
+         按压态走半透明品牌蓝、芯片边走白 20%、横幅填充走深 slate、
+         完整档卡片与高光走深色填充 + 白高光（不透明度比浅色低一档）。 -->
+    <color name="glass_row_pressed">#332F7CF6</color>
+    <color name="glass_chip_border">#33FFFFFF</color>
+    <color name="glass_banner_fill">#332A3550</color>
+    <color name="glass_card_full_light">#661A2338</color>
+    <color name="glass_highlight">#33FFFFFF</color>
+    <color name="glass_highlight_full">#4DFFFFFF</color>
+    <!-- Skylark 主页深色值（v2.6 的原值从 values/colors.xml 搬过来，
+         浅色值在 values/colors.xml；uiMode 夜间时解析到这里）。 -->
+    <color name="skylark_bg">#0B0B10</color>
+    <color name="skylark_card">#17171D</color>
+    <color name="skylark_blue">#2E5BFF</color>
+    <color name="skylark_blue_light">#4D7CFE</color>
+    <color name="skylark_blue_dark">#2447D6</color>
+    <color name="skylark_ring">#14142A</color>
+    <color name="skylark_text">#FFFFFF</color>
+    <color name="skylark_text_secondary">#9A9AA5</color>
+    <color name="skylark_text_muted">#6E6E7A</color>
+    <color name="skylark_divider">#26262E</color>
+    <color name="skylark_seg_selected">#3A3A46</color>
+    <color name="skylark_seg_border">#3A3A46</color>
+    <color name="skylark_nav_pill">#2A2A35</color>
+    <color name="skylark_power_off">#2A2A32</color>
 </resources>

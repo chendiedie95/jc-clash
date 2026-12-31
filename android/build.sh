@@ -23,6 +23,7 @@
 # 用同一个包名更新 App，只能卸载重装；也不要拿游戏的 release keystore 来签。
 set -euo pipefail
 cd "$(dirname "$0")"
+ANDROID_DIR="$PWD" # 2026-12-31：gomobile bind 的 -o 要写回本目录的 libs/，之前硬编码旧目录 mini-clash-android，编完 APK 仍用旧 AAR
 
 SDK=~/workspace/android-sdk
 BT="$SDK/build-tools/36.0.0"
@@ -109,16 +110,16 @@ if [ -f "$JC_CORE_SRC" ]; then
       echo "gomobile 重新打 jc-core.aar…"
       mkdir -p "$HOME/workspace/jc-core/.tmp-test"
       (cd "$HOME/workspace/jc-core" && \
-        PATH="$HOME/go/bin:$PATH" ANDROID_HOME="$SDK" \
+        PATH="/home/hatch/workspace/go/bin:$HOME/go/bin:$PATH" ANDROID_HOME="$SDK" \
         ANDROID_NDK_HOME="$JC_CORE_NDK" \
         TMPDIR="$HOME/workspace/jc-core/.tmp-test" \
         gomobile init && \
-        PATH="$HOME/go/bin:$PATH" ANDROID_HOME="$SDK" \
+        PATH="/home/hatch/workspace/go/bin:$HOME/go/bin:$PATH" ANDROID_HOME="$SDK" \
         ANDROID_NDK_HOME="$JC_CORE_NDK" \
         TMPDIR="$HOME/workspace/jc-core/.tmp-test" \
         gomobile bind -target=android/arm64 -androidapi 26 \
           -ldflags "-s -w" \
-          -o "$HOME/workspace/mini-clash-android/$JC_CORE_AAR" ./mobile)
+          -o "$ANDROID_DIR/$JC_CORE_AAR" ./mobile)
       (cd libs && sha256sum jc-core.aar > jc-core.aar.sha256)
       JC_CORE_OK=1
     else

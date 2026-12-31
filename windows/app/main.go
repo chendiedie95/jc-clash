@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.7.1"
+	appVersion      = "2.7.2"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -109,7 +109,8 @@ type AppState struct {
 	SchedEnabled bool   `json:"sched_enabled"`
 	SchedOn      string `json:"sched_on"`
 	SchedOff     string `json:"sched_off"`
-	// v2.1：深色模式（auto/light/dark，空=auto）
+	// v2.1：深色模式（auto/light/dark，空=auto，即跟随系统；
+	// 跟随系统时读不到系统偏好回落浅色，见 ui.html applyTheme）
 	Theme string `json:"theme"`
 	// v2.3.7：界面语言（system/zh/en/ja/es，空=system；默认跟随系统语言，
 	// 系统中文→中文、英文→英文、日文→日语、西班牙文→西班牙语、其他→中文；
@@ -629,9 +630,13 @@ func (a *App) corePath() string    { return filepath.Join(a.coreWorkDir(), coreF
 func (a *App) statePath() string   { return filepath.Join(a.dataDir, "app.json") }
 
 func (a *App) loadState() {
+	// v2.7.2：全新安装默认每天自动更新订阅（AutoUpdateHours=24，与安卓一致）；
+	// 已存过设置的用户不受影响（文件里有值就按文件里的来，哪怕是 0=关闭）。
+	freshInstall := true
 	b, err := os.ReadFile(a.statePath())
 	if err == nil {
 		_ = json.Unmarshal(b, &a.state)
+		freshInstall = false
 	} else {
 		// v1 迁移：新目录没有设置时，试试旧目录
 		legacy := filepath.Join(legacyDataDir(), "app.json")
@@ -639,8 +644,13 @@ func (a *App) loadState() {
 			if json.Unmarshal(b, &a.state) == nil {
 				logger.Printf("已从旧版 MiniClash 迁移设置（订阅、选中节点）")
 				a.saveState()
+				freshInstall = false
 			}
 		}
+	}
+	if freshInstall {
+		a.state.AutoUpdateHours = 24
+		a.saveState()
 	}
 	// v2.3.1 迁移：老版本没有 ManualNode，手动选的节点就是当时选中的节点
 	if a.state.ManualNode == "" {
@@ -862,8 +872,9 @@ func fetchSubscription(rawURL string) ([]interface{}, []string, string, error) {
 		return nil, nil, "", err
 	}
 	// v2.3.7：第 2 项——订阅 YAML 里核心不认识的顶层键记一句话说明，
-	// 写进诊断（/api/diag）与日志，不静默丢掉也不报错
-	if app != nil {
+	// 写进诊断（/api/diag）与日志，不静默丢掉也不报错；
+	// 只对 Clash YAML 跑（sing-box JSON 等新格式不跑，免得误报合法键）
+	if app != nil && looksLikeClashYAML(body) {
 		warnings := scanConfigYAML(body, app.effectiveLanguage())
 		app.mu.Lock()
 		app.configWarnings = warnings
@@ -880,7 +891,7 @@ func parseSubscriptionBytes(data []byte) ([]interface{}, []string, error) {
 	if proxies, names, err := parseYAMLProxies(data); err == nil {
 		return proxies, names, nil
 	}
-	// 2. base64 编码的内容：先当 YAML 试，再当节点链接列表试
+	// 2. base64 编码的内容：先当 YAML 试，再当节点链接列表试，再当新格式试
 	if decoded, derr := b64decode(strings.TrimSpace(string(data))); derr == nil {
 		if proxies, names, err := parseYAMLProxies(decoded); err == nil {
 			return proxies, names, nil
@@ -888,12 +899,20 @@ func parseSubscriptionBytes(data []byte) ([]interface{}, []string, error) {
 		if proxies, names, err := parseURIList(decoded); err == nil {
 			return proxies, names, nil
 		}
+		if proxies, names, err := parseExtraSubscriptionFormats(decoded); err == nil {
+			return proxies, names, nil
+		}
 	}
 	// 3. 明文节点链接列表（一行一个 ss://、vless://……）
 	if proxies, names, err := parseURIList(data); err == nil {
 		return proxies, names, nil
 	}
-	return nil, nil, fmt.Errorf("订阅解析失败：不是有效的 Clash YAML 或节点链接列表")
+	// 4. v2.7.2 新格式：sing-box JSON、Surge/Loon/QX [Proxy]、SIP008
+	// （只加分支，不动上面的 YAML/链接解析；v237.go 的 parseSubscriptionYAMLOnly 不动）
+	if proxies, names, err := parseExtraSubscriptionFormats(data); err == nil {
+		return proxies, names, nil
+	}
+	return nil, nil, fmt.Errorf("订阅解析失败：不是有效的 Clash YAML、节点链接列表、sing-box JSON、Surge/Loon/QX 配置或 SIP008")
 }
 
 func b64decode(s string) ([]byte, error) {
@@ -2501,7 +2520,7 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	theme := app.state.Theme
 	if theme == "" {
-		theme = "light"
+		theme = "auto"
 	}
 	writeJSON(w, map[string]interface{}{
 		"running":              app.running,

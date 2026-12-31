@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Skylark 电源关：深灰圆 + 细边。 -->
+<!-- Skylark 电源关：按主题的灰圆 + 细边。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
     <solid android:color="@color/skylark_power_off" />

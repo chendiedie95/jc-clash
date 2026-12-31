@@ -96,8 +96,31 @@ class RegionUtil private constructor() {
 
         /** 识别节点名对应的地区，认不出来返回 null。 */
         @JvmStatic
+        /**
+         * 地区识别缓存（v2.7.2）：节点名 → 识别结果。订阅加载时每个
+         * 节点名要算一次，每秒轮询的服务器卡片也要算一次，都是重复
+         * 算同一批名字；detect 是纯函数，结果与调用次数无关，缓存
+         * 不改变行为。上限 512 条（订阅一般几百节点），满了整批清
+         * 掉重算（极少发生，清掉也只是下次再算一遍）。
+         */
+        private val detectCache = LinkedHashMap<String, Region?>()
+        private const val DETECT_CACHE_MAX = 512
+
+        @JvmStatic
         fun detect(nodeName: String?): Region? {
             if (nodeName == null) return null
+            synchronized(detectCache) {
+                if (detectCache.containsKey(nodeName)) return detectCache[nodeName]
+            }
+            val r = detectUncached(nodeName)
+            synchronized(detectCache) {
+                if (detectCache.size >= DETECT_CACHE_MAX) detectCache.clear()
+                detectCache[nodeName] = r
+            }
+            return r
+        }
+
+        private fun detectUncached(nodeName: String): Region? {
             for (i in REGIONS.indices) {
                 for (kw in KEYWORDS[i]) {
                     if (nodeName.contains(kw)) return REGIONS[i]

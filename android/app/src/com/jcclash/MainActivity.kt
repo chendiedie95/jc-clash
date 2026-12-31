@@ -198,6 +198,32 @@ class MainActivity : Activity() {
     /** 上次记流量统计的时间（节流：最多 5 秒记一次）。 */
     private var lastTrafficRecordMs = 0L
 
+    /**
+     * refreshStateUi 的 setText 缓存（v2.7.2）：1 秒轮询里
+     * TextView.setText 即使内容相同也会走一遍排版；闲时状态行、
+     * 上下行速度、今日流量每秒都在重排。文字没变就不 setText。
+     */
+    private var lastStatusText = ""
+    private var lastConnectTimeText = ""
+    private var lastUploadSpeedText = ""
+    private var lastDownloadSpeedText = ""
+    private var lastUploadTodayText = ""
+    private var lastDownloadTodayText = ""
+
+    /**
+     * 名字 → 订阅节点 / 节点行查表（v2.7.2）：applyProxies 里建好。
+     * updateServerCard 每秒查一次，原来每次对 proxies 与 allNodeItems
+     * 各线性扫一遍（节点越多每秒的活越多）；现在 O(1) 查表。
+     */
+    private var proxyByName = HashMap<String, Map<String, Any?>>()
+    private var nodeItemByName = HashMap<String, NodeAdapter.NodeItem>()
+
+    /** 文字没变就不 setText，返回新的缓存值（调用方直接赋回对应字段）。 */
+    private fun setTextIfChanged(tv: TextView, last: String, text: String): String {
+        if (last != text) tv.text = text
+        return text
+    }
+
     private lateinit var prefs: SharedPreferences
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var poller: Runnable
@@ -205,7 +231,7 @@ class MainActivity : Activity() {
     private var delayTestRunning = false
     private var spinnerReady = false
     /** onCreate 时生效的深色模式；回前台时发现变了就重建应用。 */
-    private var appliedThemeMode = ThemeMode.MODE_LIGHT
+    private var appliedThemeMode = ThemeMode.MODE_SYSTEM
     private var appliedSkinId = "blue"
     private var appliedGlass = "light"
 
@@ -228,7 +254,7 @@ class MainActivity : Activity() {
         // v2.6 Skylark 深色主页：底色与卡片颜色都在 activity_main.xml 里写死，
         // 不再走换肤/液态玻璃（换肤只影响“更多”页）。
         // （最上方标题行已去掉：开关直接顶在最上方，标题不再占地方；
-        // 订阅从“更多 → 我的订阅”进，右上角“＋”入口随标题行一起去掉。）
+        // 订阅入口是固定头右上角的“＋”，点开就是订阅下拉菜单。）
         appliedSkinId = prefs.getString("skin", "blue") ?: "blue"
         appliedGlass = prefs.getString(GlassKit.PREF_GLASS, "light") ?: "light"
         connectedSinceMs = prefs.getLong("connected_since_ms", 0L)
@@ -351,7 +377,10 @@ class MainActivity : Activity() {
         updateModeSegment()
         updateServerCard()
 
-        // 右上角圆形“＋”入口已随标题行去掉：订阅菜单从“更多 → 我的订阅”进。
+        // 右上角圆形“＋”：弹出订阅下拉菜单（再点一次、点遮罩、点 × 都收回）
+        findViewById<View>(R.id.btn_add_sub).setOnClickListener {
+            if (subMenuVisible) hideSubMenu() else showSubMenu()
+        }
         // 点菜单外面（遮罩区）收回：ScrollView 盖满全屏，卡片以外的
         // 触摸都落到它身上；卡片里的行、按钮各自消费点击，不会误收。
         svSubMenu.setOnClickListener { hideSubMenu() }
@@ -743,15 +772,12 @@ class MainActivity : Activity() {
                 .has(BrowserSubImport.hostOf(url) ?: "")
             try {
                 val dl = downloadWithCookie(url)
-                val yaml = dl.body
-                val result = SubParser.parse(yaml)
-                if (result.proxies.isEmpty()) {
-                    throw Exception(
-                        "订阅里没有可用节点" +
-                            if (result.skipped.isEmpty()) ""
-                            else "（跳过 " + result.skipped.size + " 个）"
-                    )
-                }
+                // v2.7.2：订阅 URL 也能吃纯节点 URI 列表 / sing-box /
+                // Surge（parseSubscriptionDownload 里先 YAML、抛错再回落；
+                // 失败抛回原错、不写文件）。yaml 是可存盘的文本。
+                val sub = LinkConvert.parseSubscriptionDownload(dl.body)
+                val yaml = sub.yaml
+                val result = sub.result
                 if (result.skipped.isNotEmpty()) appendParseLog(result.skipped)
                 runOnUiThread {
                     // 主界面导入会覆盖当前订阅；第一条导入时先建一条订阅记录
@@ -896,6 +922,18 @@ class MainActivity : Activity() {
             item.subtitle = SubDisplay.nodeSubtitle(n)
             item.stabilityText = NodeStability.text(availMap[n])
             allNodeItems.add(item)
+        }
+        // v2.7.2：名字查表（updateServerCard 每秒用；同名节点只留第一个）。
+        proxyByName = HashMap<String, Map<String, Any?>>().also { m ->
+            for (proxy in proxies) {
+                val name = proxy["name"]?.toString() ?: continue
+                if (!m.containsKey(name)) m[name] = proxy
+            }
+        }
+        nodeItemByName = HashMap<String, NodeAdapter.NodeItem>().also { m ->
+            for (item in allNodeItems) {
+                if (!m.containsKey(item.name)) m[item.name] = item
+            }
         }
         refreshNodeList()
     }
@@ -1312,9 +1350,11 @@ class MainActivity : Activity() {
                 .has(BrowserSubImport.hostOf(sub.url) ?: "")
             try {
                 val dl = downloadWithCookie(sub.url)
-                val result = SubParser.parse(dl.body)
-                if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
-                SubStore.saveAt(prefs, filesDir, index, dl.body)
+                // v2.7.2：内层变量叫 parsed，别再叫 sub——外层 sub 是
+                // 订阅记录（.name/.url），遮蔽后 clearToday 找不到字段。
+                val parsed = LinkConvert.parseSubscriptionDownload(dl.body)
+                val result = parsed.result
+                SubStore.saveAt(prefs, filesDir, index, parsed.yaml)
                 SubStore.setUserinfo(prefs, index, dl.userinfo)
                 SubFailureNotifier.clearToday(this, sub.name, sub.url)
                 SubReminderNotifier.checkAll(this)
@@ -1607,9 +1647,9 @@ class MainActivity : Activity() {
             try {
                 // 这个站以前浏览器导入过就带上存的验证 Cookie。
                 val dl = downloadWithCookie(url)
-                val result = SubParser.parse(dl.body)
-                if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
-                val idx = SubStore.add(prefs, filesDir, name, url, dl.body)
+                val sub = LinkConvert.parseSubscriptionDownload(dl.body)
+                val result = sub.result
+                val idx = SubStore.add(prefs, filesDir, name, url, sub.yaml)
                 SubStore.setUserinfo(prefs, idx, dl.userinfo)
                 runOnUiThread {
                     buildSubRows()
@@ -1807,17 +1847,21 @@ class MainActivity : Activity() {
             }
             latch.await()
             pool.shutdown()
-            // 稳定性记录：每次测速顺手记一笔（不单独跑任务）
+            // 稳定性记录（v2.7.2）：一次读文件、一次写文件批量记。
+            // 原来每节点 record() 一次都是全文件读 + 全文件写，N 个
+            // 节点就是 2N 次全文件重写；可用率也在后台线程一次算好。
             val nowMs = System.currentTimeMillis()
+            val stabilityResults = ArrayList<Pair<String, Boolean>>(allNodeItems.size)
+            val archiveResults = ArrayList<Pair<String, Int>>(allNodeItems.size)
             for (i in 1 until allNodeItems.size) {
                 val item = allNodeItems[i]
-                NodeStability.record(
-                    filesDir, item.name,
-                    (item.delayMs ?: -1) >= 0, nowMs
-                )
+                stabilityResults.add(item.name to ((item.delayMs ?: -1) >= 0))
                 // v2.3.4：测速结果持久化 30 天（测一次留档，不用反复测）
-                DelayArchive.record(filesDir, item.name, (item.delayMs ?: -1).toInt(), nowMs)
+                archiveResults.add(item.name to (item.delayMs ?: -1).toInt())
             }
+            NodeStability.recordAll(filesDir, stabilityResults, nowMs)
+            DelayArchive.recordAll(filesDir, archiveResults, nowMs)
+            val availMap = NodeStability.availabilityMap(filesDir, nowMs)
             // 游戏加速用：把这次测到的延迟存下来（“更多”里读；节点名里可能有 =，解析时按最后一个 = 切）
             prefs.edit().putString(
                 "node_delays",
@@ -1826,11 +1870,11 @@ class MainActivity : Activity() {
             ).apply()
             delayTestRunning = false
             runOnUiThread {
+                // 可用率已在后台线程一次算好（availMap）；主线程只查表，
+                // 不再逐节点读盘（原来每节点一次全文件读，主线程 275ms 级）。
                 for (item in allNodeItems) {
                     if (!item.isAuto) {
-                        item.stabilityText = NodeStability.text(
-                            NodeStability.availability(filesDir, item.name, System.currentTimeMillis())
-                        )
+                        item.stabilityText = NodeStability.textFromMap(availMap, item.name)
                     }
                 }
                 refreshNodeList()
@@ -2406,7 +2450,7 @@ class MainActivity : Activity() {
         val stateChanged = running != wasRunning
         val now = System.currentTimeMillis()
         if (running) {
-            tvStatus.text = getString(R.string.skylark_status_on)
+            lastStatusText = setTextIfChanged(tvStatus, lastStatusText, getString(R.string.skylark_status_on))
             tvStatus.setTextColor(resources.getColor(R.color.skylark_text))
             tvStatus.setTypeface(null, android.graphics.Typeface.BOLD)
             // 连接计时：第一次发现已在跑就从现在开始记，存 prefs，杀进程重进也接着计时。
@@ -2414,13 +2458,13 @@ class MainActivity : Activity() {
                 connectedSinceMs = now
                 prefs.edit().putLong("connected_since_ms", now).apply()
             }
-            tvConnectTime.text = formatElapsed(now - connectedSinceMs)
+            lastConnectTimeText = setTextIfChanged(tvConnectTime, lastConnectTimeText, formatElapsed(now - connectedSinceMs))
         } else {
             if (MiniVpnService.lastError != null) {
-                tvStatus.text = "状态：启动失败：" + MiniVpnService.lastError
+                lastStatusText = setTextIfChanged(tvStatus, lastStatusText, "状态：启动失败：" + MiniVpnService.lastError)
                 tvStatus.setTextColor(resources.getColor(R.color.red_warn))
             } else {
-                tvStatus.text = getString(R.string.skylark_status_off)
+                lastStatusText = setTextIfChanged(tvStatus, lastStatusText, getString(R.string.skylark_status_off))
                 tvStatus.setTextColor(resources.getColor(R.color.skylark_text))
             }
             tvStatus.setTypeface(null, android.graphics.Typeface.BOLD)
@@ -2428,7 +2472,7 @@ class MainActivity : Activity() {
                 connectedSinceMs = 0L
                 prefs.edit().remove("connected_since_ms").apply()
             }
-            tvConnectTime.text = "00:00:00"
+            lastConnectTimeText = setTextIfChanged(tvConnectTime, lastConnectTimeText, "00:00:00")
         }
         // 开关背景：状态真变了播过渡动画（点关那下已经播过的不重复播）；
         // 定期刷新只直接设背景。动画只是视觉效果，代理本身早已开/关。
@@ -2440,15 +2484,19 @@ class MainActivity : Activity() {
         // 服务器卡片（当前节点名 + 协议）+ 上传/下载卡片（实时速度 + 今日累计）
         updateServerCard()
         val t = TrafficStats.today(filesDir, now)
-        tvUploadToday.text = getString(R.string.skylark_today_prefix) + " " +
-            TrafficStats.formatBytes(t[0])
-        tvDownloadToday.text = getString(R.string.skylark_today_prefix) + " " +
-            TrafficStats.formatBytes(t[1])
+        lastUploadTodayText = setTextIfChanged(
+            tvUploadToday, lastUploadTodayText,
+            getString(R.string.skylark_today_prefix) + " " + TrafficStats.formatBytes(t[0])
+        )
+        lastDownloadTodayText = setTextIfChanged(
+            tvDownloadToday, lastDownloadTodayText,
+            getString(R.string.skylark_today_prefix) + " " + TrafficStats.formatBytes(t[1])
+        )
         if (running && MihomoCore.isLoaded()) {
             try {
                 val o = JSONObject(MihomoCore.trafficJson())
-                tvUploadSpeed.text = fmtSpeed(o.optLong("up"))
-                tvDownloadSpeed.text = fmtSpeed(o.optLong("down"))
+                lastUploadSpeedText = setTextIfChanged(tvUploadSpeed, lastUploadSpeedText, fmtSpeed(o.optLong("up")))
+                lastDownloadSpeedText = setTextIfChanged(tvDownloadSpeed, lastDownloadSpeedText, fmtSpeed(o.optLong("down")))
             } catch (ignored: Exception) {
                 // 流量 JSON 解析失败就保持上一次显示
             }
@@ -2490,8 +2538,8 @@ class MainActivity : Activity() {
                 // 统计失败不影响代理本身
             }
         } else if (!running) {
-            tvUploadSpeed.text = "0 B/s"
-            tvDownloadSpeed.text = "0 B/s"
+            lastUploadSpeedText = setTextIfChanged(tvUploadSpeed, lastUploadSpeedText, "0 B/s")
+            lastDownloadSpeedText = setTextIfChanged(tvDownloadSpeed, lastDownloadSpeedText, "0 B/s")
         }
         // 刚启动成功就自动测一次延迟
         if (running && !wasRunning) {
@@ -2606,12 +2654,12 @@ class MainActivity : Activity() {
         val proto = if (name == ConfigGen.AUTO_GROUP_NAME) {
             getString(R.string.skylark_server_auto)
         } else {
-            val map = proxies.firstOrNull { it["name"]?.toString() == name }
+            val map = proxyByName[name]
             if (map != null) ProtocolFilter.labelFor(ProtocolFilter.typeOf(map)) else ""
         }
         val flag = if (name == ConfigGen.AUTO_GROUP_NAME) "" else RegionUtil.flagFor(name)
         val delayMs = if (name == ConfigGen.AUTO_GROUP_NAME) null
-        else allNodeItems.firstOrNull { it.name == name }?.delayMs
+        else nodeItemByName[name]?.delayMs
         val delayText = when {
             delayMs == null -> ""
             delayMs < 0 -> "不通"

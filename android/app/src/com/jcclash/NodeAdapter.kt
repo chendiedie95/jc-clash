@@ -120,7 +120,9 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         if (themeLoaded) return
         val prefs = ctx.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
         val skin = SkinApplier.currentSkin(prefs)
-        val dark = SkinApplier.skinIsDark(skin)
+        // v2.7.2：节点卡片深浅只跟主题档走（ThemeMode.isNight），
+        // 皮肤只管主色描边，不再因为选了墨绿/暗夜紫就出深色卡片。
+        val dark = ThemeMode.isNight(ctx)
         val glassMode = GlassKit.modeFrom(prefs.getString(GlassKit.PREF_GLASS, "light"))
         cachedSelectedBg = SkinApplier.selectedNodeCard(skin, dark, glassMode)
         cachedNormalBg = SkinApplier.nodeCard(
@@ -199,23 +201,53 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         return position.toLong()
     }
 
+    /**
+     * 行 ViewHolder（v2.7.2）：原来每次绑定都 findViewById 7 次
+     * （每行每帧都走 7 遍视图树查找）；现在只在 inflate 时查一次
+     * 存在 tag 里，复用行直接取。lastSelected 记上次的选中态，
+     * 选中态没变就不重建背景（newDrawable 每行每绑一次也是分配）。
+     */
+    private class RowHolder(
+        val tvName: TextView,
+        val tvSub: TextView,
+        val tvProto: TextView,
+        val tvStability: TextView,
+        val tvBadge: TextView,
+        val tvDelay: TextView,
+        val tvCheck: TextView,
+        var lastSelected: Boolean? = null
+    )
+
     override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
         var v = convertView
+        val holder: RowHolder
         if (v == null) {
             v = LayoutInflater.from(ctx).inflate(R.layout.item_node, parent, false)
+            holder = RowHolder(
+                v.findViewById(R.id.tv_node_name),
+                v.findViewById(R.id.tv_node_sub),
+                v.findViewById(R.id.tv_node_proto),
+                v.findViewById(R.id.tv_node_stability),
+                v.findViewById(R.id.tv_node_badge),
+                v.findViewById(R.id.tv_node_delay),
+                v.findViewById(R.id.tv_node_check)
+            )
+            v.tag = holder
+        } else {
+            holder = v.tag as RowHolder
         }
         ensureTheme()
         val item = items[position]
         val selected = position == selectedPos
         // 2b 步骤③：自研核模式下不适用节点整行置灰（alpha 0.45；选中行不置灰）。
         v.alpha = if (!item.isAuto && !selected && greyedNames.contains(item.name)) 0.45f else 1.0f
-        val tvName = v.findViewById<TextView>(R.id.tv_node_name)
-        val tvSub = v.findViewById<TextView>(R.id.tv_node_sub)
-        val tvProto = v.findViewById<TextView>(R.id.tv_node_proto)
-        val tvStability = v.findViewById<TextView>(R.id.tv_node_stability)
-        val tvBadge = v.findViewById<TextView>(R.id.tv_node_badge)
-        val tvDelay = v.findViewById<TextView>(R.id.tv_node_delay)
-        val tvCheck = v.findViewById<TextView>(R.id.tv_node_check)
+        val tvName = holder.tvName
+        val tvSub = holder.tvSub
+        val tvProto = holder.tvProto
+        val tvStability = holder.tvStability
+        val tvBadge = holder.tvBadge
+        val tvDelay = holder.tvDelay
+        val tvCheck = holder.tvCheck
         // 节点名前挂国旗（按名字识别地区，认不出来不挂）；收藏的再挂一颗 ★
         // 国旗走 NodeItem.flag() 的缓存，不再每行重算地区匹配。
         val flag = if (item.isAuto) "" else item.flag()
@@ -297,8 +329,13 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         // 把同一个 Drawable 实例直接当多行背景用，否则各行的 bounds
         // 会互相覆盖、背景错位。
         tvCheck.visibility = if (selected) View.VISIBLE else View.GONE
-        val bgTemplate = if (selected) cachedSelectedBg else cachedNormalBg
-        v.background = bgTemplate?.constantState?.newDrawable() ?: bgTemplate
+        // 选中态没变：复用行上已有的背景实例，不再每绑一次就
+        // newDrawable 一个新的（同一行反复绑定的分配省掉）。
+        if (holder.lastSelected != selected) {
+            val bgTemplate = if (selected) cachedSelectedBg else cachedNormalBg
+            v.background = bgTemplate?.constantState?.newDrawable() ?: bgTemplate
+            holder.lastSelected = selected
+        }
         tvBadge.setTextColor(cachedAccent)
         tvCheck.setTextColor(cachedAccent)
         return v

@@ -60,6 +60,39 @@ class NodeStability private constructor() {
         }
 
         /**
+         * 批量记测速结果（v2.7.2）：一次读文件、一次写文件。原来
+         * record() 每次都全文件读 + 全文件写，测速收尾 N 个节点就
+         * 是 N 次全文件重写（文件越大越慢）；测速收尾改走这里，
+         * 单节点调用仍走 record()。
+         */
+        @JvmStatic
+        @Synchronized
+        fun recordAll(dir: File?, results: List<Pair<String, Boolean>>, nowMs: Long) {
+            try {
+                if (dir != null && !dir.exists()) dir.mkdirs()
+                val day = dayOf(nowMs)
+                val cutoff = dayOf(nowMs - (KEEP_DAYS - 1).toLong() * 24 * 3600 * 1000)
+                val lines = readLines(dir)
+                val kept = ArrayList<String>()
+                for (l in lines) {
+                    val p = l.split("\t")
+                    if (p.size == 3 && p[0] >= cutoff) kept.add(l)
+                }
+                for ((node, ok) in results) {
+                    kept.add(day + "\t" + cleanNode(node) + "\t" + if (ok) "1" else "0")
+                }
+                writeLines(dir, kept)
+            } catch (ignored: Exception) {
+            }
+        }
+
+        /** 从一次算好的 availabilityMap 里取某节点的文案（key 先清掉制表符，与 record 一致）。 */
+        @JvmStatic
+        fun textFromMap(map: Map<String, Int?>, node: String): String? {
+            return text(map[cleanNode(node)])
+        }
+
+        /**
          * 全部节点的近 7 天可用率（一次读文件，一趟算完）。
          * 2.7.1：原来 applyProxies 里每节点调一次 availability()、
          * 每次都全文件重读一遍（N 个节点 = N 次读盘）；改成批量

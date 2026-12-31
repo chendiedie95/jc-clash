@@ -137,19 +137,9 @@ class BrowserSubImport private constructor() {
         @JvmStatic
         @Throws(Exception::class)
         fun normalizeToYaml(text: String?): String {
-            if (text.isNullOrBlank()) throw Exception("订阅内容为空")
-            try {
-                val parsed = SubParser.parse(text)
-                if (parsed.proxies.isNotEmpty()) return text
-            } catch (ignored: Exception) {
-            }
-            val links = try {
-                LinkConvert.decodeLinks(text)
-            } catch (e: Exception) {
-                throw Exception("订阅里没有可用节点")
-            }
-            if (links.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
-            return ScanImport.proxiesYaml(links.proxies)
+            // v2.7.2：与订阅下载同一入口（YAML 原样返回；URI 列表 /
+            // sing-box / Surge / SIP008 拼成 proxies YAML 再存）。
+            return LinkConvert.parseSubscriptionDownload(text).yaml
         }
 
         /**

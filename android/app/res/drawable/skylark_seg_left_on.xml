@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Skylark 三段式选中态（左段）：深灰填充、左圆角。 -->
+<!-- Skylark 三段式选中态（左段）：按主题填充、左圆角。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <corners

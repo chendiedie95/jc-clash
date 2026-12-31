@@ -225,6 +225,8 @@
     <string name="skylark_rules_import">导入</string>
     <string name="skylark_rules_export">导出</string>
     <string name="skylark_ruleset_add">添加</string>
+    <string name="hint_rule_value">匹配值</string>
+    <string name="hint_ruleset_url">规则列表地址（https）</string>
     <string name="skylark_ruleset_presets">常用订阅</string>
     <string name="skylark_rules_adblock_on">广告拦截：已开启</string>
     <string name="skylark_rules_adblock_off">广告拦截：已关闭</string>

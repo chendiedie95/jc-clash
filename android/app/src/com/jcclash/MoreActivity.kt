@@ -770,7 +770,7 @@ class MoreActivity : Activity() {
                 !FriendEventPoller.isEnabled(prefs) ->
                     "提醒已关：有人用节点时不通知。"
                 FriendEventPoller.sanJoseSubUrl(prefs) == null ->
-                    "没有圣何塞订阅，暂不轮询（点主界面右上角 ＋ 添加圣何塞订阅）。"
+                    "没有圣何塞订阅，暂不轮询（点首页右上角 ＋ 添加订阅）。"
                 !FriendEventNotifier.areNotificationsEnabled(this) ->
                     "通知权限还没开，提醒发不出来，点下面去开。"
                 else -> "每 15 分钟检查一次，有新情况就通知你（服务器、IP、归属地）。"
@@ -2899,9 +2899,11 @@ class MoreActivity : Activity() {
         Thread {
             try {
                 val dl = SubFetcher.downloadDetailed(url)
-                val yaml = dl.body
-                val result = SubParser.parse(yaml)
-                if (result.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
+                // v2.7.2：与主界面同一入口（YAML / URI 列表 / sing-box /
+                // Surge 都认；失败抛回原错、不写文件）。
+                val sub = LinkConvert.parseSubscriptionDownload(dl.body)
+                val yaml = sub.yaml
+                val result = sub.result
                 val idx = SubStore.add(
                     prefs, filesDir,
                     if (name.isEmpty()) null else name, url, yaml

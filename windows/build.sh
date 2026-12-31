@@ -3,7 +3,7 @@
 # wintun.dll 已用 go:embed 嵌进 exe，启动时释放到核心目录，不再单独发布
 set -e
 cd "$(dirname "$0")/app"
-export PATH=/home/hatch/go/bin:$PATH
+export PATH=/home/hatch/workspace/go/bin:/home/hatch/go/bin:$PATH # 2026-12-31：/home/hatch/go/bin/go 是 trimmed 旧版（无 GOROOT、版本不够 go 1.27），优先用 ~/workspace/go/bin/go 1.27.5；其余工具（wails/gobind 等）仍走 /home/hatch/go/bin
 # UPX 不在系统 PATH 里（/usr/bin 下的会在 VM 重启后丢），用持久目录里的；
 # 找不到就明确报错，不静默跳过压缩
 if [ -x /home/hatch/workspace/upx-bin/upx ]; then

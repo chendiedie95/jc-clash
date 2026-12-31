@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JCGo 主题（v2.7.2）：系统标题栏（“更多功能”等 Manifest label）
+     跟随当前主题档。颜色全走 @color/skylark_*，这些颜色本身按
+     uiMode 解析（浅色值在 values/colors.xml，深色值在
+     values-night/colors.xml），所以 values 与 values-night 共用
+     同一套 style 写法；夜间文件只保证两档都有定义。
+     注意：不要在这里改 android:textColor 之类的全局项——各页文字
+     颜色都已在布局/代码里显式指定，全局改会牵连弹窗与输入框。 -->
+<resources>
+    <style name="JcgoTheme" parent="android:Theme.Material">
+        <item name="android:windowBackground">@color/skylark_bg</item>
+        <item name="android:colorAccent">@color/brand_blue</item>
+        <item name="android:actionBarStyle">@style/JcgoActionBar</item>
+    </style>
+
+    <style name="JcgoActionBar" parent="android:Widget.Material.ActionBar">
+        <item name="android:background">@color/skylark_card</item>
+        <item name="android:titleTextStyle">@style/JcgoActionBarTitle</item>
+    </style>
+
+    <style name="JcgoActionBarTitle" parent="android:TextAppearance.Material.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/skylark_text</item>
+    </style>
+</resources>

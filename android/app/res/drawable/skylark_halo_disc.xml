@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Skylark 开关底盘：电源圆外面那圈深蓝底盘（静态，不参与光晕动画）。 -->
+<!-- Skylark 开关底盘：电源圆外面那圈底盘（按主题）（静态，不参与光晕动画）。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="oval">
     <solid android:color="@color/skylark_ring" />

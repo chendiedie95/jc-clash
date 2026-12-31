@@ -63,6 +63,26 @@ class DelayArchive private constructor() {
             }
         }
 
+        /**
+         * 批量记测速结果（v2.7.2）：一次读文件、一次写文件。原来
+         * record() 每次都全文件读 + 全文件写，测速收尾 N 个节点就
+         * 是 N 次全文件重写；测速收尾改走这里，单节点调用仍走 record()。
+         */
+        @JvmStatic
+        fun recordAll(dir: File?, results: List<Pair<String, Int>>, nowMs: Long) {
+            if (dir == null) return
+            try {
+                val entries = readAll(dir)
+                val cutoff = nowMs - RETENTION_DAYS.toLong() * 24 * 3600 * 1000
+                val kept = entries.filter { it.timeMs >= cutoff }.toMutableList()
+                for ((node, ms) in results) {
+                    kept.add(Entry(nowMs, node.replace("\t", "").replace("\n", ""), ms))
+                }
+                writeAll(dir, kept)
+            } catch (ignored: Exception) {
+            }
+        }
+
         /** 查缓存：该节点最近一次结果在有效期内就返回毫秒数，否则 null。 */
         @JvmStatic
         fun cached(dir: File?, node: String, nowMs: Long): Int? {

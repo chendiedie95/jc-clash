@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- JCGo v2.6 Skylark 深色主页：底近黑 #0B0B10、卡片深灰、亮蓝电源键。
+<!-- JCGo Skylark 主页（v2.7.2）：颜色按主题档走——浅色底 #F4F8FF 白卡、深色底近黑深灰卡（见 values / values-night 的 skylark_*），亮蓝电源键。
      布局照 Skylark 效果图：标题 JCGo + 大圆形电源键（带深蓝底盘）+
      已连接/计时 + 服务器卡片 + 模式三段切换 + 上传/下载卡片 +
      底部四栏导航（首页/节点/规则/设置）。
@@ -106,6 +106,30 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
+                        <!-- 右上角圆形“＋”：弹出订阅下拉菜单（再点一次收回）。
+                             38dp，跟原来标题行里的按钮同一个样式。 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <View
+                                android:layout_width="0dp"
+                                android:layout_height="0dp"
+                                android:layout_weight="1" />
+
+                            <Button
+                                android:id="@+id/btn_add_sub"
+                                android:layout_width="38dp"
+                                android:layout_height="38dp"
+                                android:background="@drawable/plus_circle"
+                                android:elevation="4dp"
+                                android:text="＋"
+                                android:textColor="@color/white"
+                                android:textSize="22sp" />
+                        </LinearLayout>
+
                         <!-- 大圆形开关：深蓝底盘 + 亮蓝电源圆 + 电源图标。
                              外面三圈光晕（平时透明，播动画时从开关中心往外扩）。 -->
                         <FrameLayout
@@ -186,8 +210,7 @@
                             android:layout_marginTop="4dp"
                             android:text="00:00:00"
                             android:textColor="@color/skylark_text_secondary"
-                            android:textSize="18sp"
-                            android:textStyle="bold" />
+                            android:textSize="16sp" />
                 </LinearLayout>
 
                 <ScrollView
@@ -212,7 +235,7 @@
                             android:id="@+id/ll_server_card"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="28dp"
+                            android:layout_marginTop="12dp"
                             android:background="@drawable/skylark_card"
                             android:clickable="true"
                             android:focusable="true"
@@ -271,7 +294,7 @@
                                     android:layout_height="wrap_content"
                                     android:text="›"
                                     android:textColor="@color/skylark_text_muted"
-                                    android:textSize="28sp" />
+                                    android:textSize="22sp" />
                             </LinearLayout>
 
                             <TextView
@@ -313,7 +336,10 @@
                                     android:layout_weight="1"
                                     android:background="@drawable/skylark_seg_left_on"
                                     android:gravity="center"
-                                    android:padding="10dp"
+                                    android:paddingLeft="10dp"
+                                    android:paddingTop="14dp"
+                                    android:paddingRight="10dp"
+                                    android:paddingBottom="14dp"
                                     android:text="@string/skylark_mode_smart"
                                     android:textColor="@color/skylark_text"
                                     android:textSize="16sp"
@@ -326,7 +352,10 @@
                                     android:layout_weight="1"
                                     android:background="@drawable/skylark_seg_mid_off"
                                     android:gravity="center"
-                                    android:padding="10dp"
+                                    android:paddingLeft="10dp"
+                                    android:paddingTop="14dp"
+                                    android:paddingRight="10dp"
+                                    android:paddingBottom="14dp"
                                     android:text="@string/skylark_mode_global"
                                     android:textColor="@color/skylark_text_secondary"
                                     android:textSize="16sp"
@@ -339,7 +368,10 @@
                                     android:layout_weight="1"
                                     android:background="@drawable/skylark_seg_right_off"
                                     android:gravity="center"
-                                    android:padding="10dp"
+                                    android:paddingLeft="10dp"
+                                    android:paddingTop="14dp"
+                                    android:paddingRight="10dp"
+                                    android:paddingBottom="14dp"
                                     android:text="@string/skylark_mode_direct"
                                     android:textColor="@color/skylark_text_secondary"
                                     android:textSize="16sp"
@@ -401,7 +433,7 @@
                                         android:layout_marginStart="4dp"
                                         android:text="@string/skylark_today_zero"
                                         android:textColor="@color/skylark_text"
-                                        android:textSize="14sp" />
+                                        android:textSize="16sp" />
                                 </LinearLayout>
 
                                 <LinearLayout
@@ -426,7 +458,7 @@
                                         android:layout_marginStart="4dp"
                                         android:text="@string/skylark_today_zero"
                                         android:textColor="@color/skylark_text"
-                                        android:textSize="14sp" />
+                                        android:textSize="16sp" />
                                 </LinearLayout>
                             </LinearLayout>
                         </LinearLayout>
@@ -555,6 +587,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
                             android:text="@string/skylark_nodes_title"
                             android:textColor="@color/skylark_text"
                             android:textSize="16sp"
@@ -564,15 +598,17 @@
                             android:id="@+id/cb_hide_dead"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="8dp"
+                            android:layout_marginEnd="4dp"
+                            android:buttonTint="@color/radio_tint"
                             android:checked="true"
+                            android:singleLine="true"
                             android:text="@string/action_hide_dead"
                             android:textColor="@color/skylark_text_secondary"
-                            android:textSize="12sp" />
+                            android:textSize="13sp" />
 
                         <Button
                             android:id="@+id/btn_delay"
-                            android:layout_width="wrap_content"
+                            android:layout_width="64dp"
                             android:layout_height="wrap_content"
                             android:background="@drawable/btn_secondary_dark"
                             android:text="@string/action_speed_test"
@@ -580,7 +616,7 @@
 
                         <Button
                             android:id="@+id/btn_sort"
-                            android:layout_width="wrap_content"
+                            android:layout_width="96dp"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:background="@drawable/btn_secondary_dark"
@@ -636,8 +672,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/skylark_rules_title"
-                            android:textColor="@color/skylark_text_secondary"
-                            android:textSize="13sp" />
+                            android:textColor="@color/skylark_text"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tv_rules_mode"
@@ -694,8 +731,9 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="@string/skylark_rules_custom_title"
-                                android:textColor="@color/skylark_text_secondary"
-                                android:textSize="13sp" />
+                                android:textColor="@color/skylark_text"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
 
                             <TextView
                                 android:id="@+id/tv_user_rules_count"
@@ -725,7 +763,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:background="@drawable/input_dark"
-                                android:padding="8dp" />
+                                android:padding="10dp" />
 
                             <Spinner
                                 android:id="@+id/sp_rule_target"
@@ -733,7 +771,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="8dp"
                                 android:background="@drawable/input_dark"
-                                android:padding="8dp" />
+                                android:padding="10dp" />
                         </LinearLayout>
 
                         <EditText
@@ -742,7 +780,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:background="@drawable/input_dark"
-                            android:hint="匹配值"
+                            android:hint="@string/hint_rule_value"
                             android:padding="10dp"
                             android:singleLine="true"
                             android:textColor="@color/skylark_text"
@@ -807,8 +845,9 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="@string/skylark_rules_sets_title"
-                                android:textColor="@color/skylark_text_secondary"
-                                android:textSize="13sp" />
+                                android:textColor="@color/skylark_text"
+                                android:textSize="16sp"
+                                android:textStyle="bold" />
 
                             <TextView
                                 android:id="@+id/tv_rule_sets_count"
@@ -831,7 +870,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:background="@drawable/input_dark"
-                            android:hint="规则列表地址（https）"
+                            android:hint="@string/hint_ruleset_url"
                             android:inputType="textUri"
                             android:padding="10dp"
                             android:singleLine="true"
@@ -851,7 +890,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:background="@drawable/input_dark"
-                                android:padding="8dp" />
+                                android:padding="10dp" />
 
                             <Button
                                 android:id="@+id/btn_ruleset_add"
@@ -924,7 +963,7 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/skylark_nav_home"
                         android:textColor="@color/skylark_text"
-                        android:textSize="11sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -954,7 +993,7 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/skylark_nav_nodes"
                         android:textColor="@color/skylark_text_muted"
-                        android:textSize="11sp" />
+                        android:textSize="12sp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -983,7 +1022,7 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/skylark_nav_rules"
                         android:textColor="@color/skylark_text_muted"
-                        android:textSize="11sp" />
+                        android:textSize="12sp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -1012,7 +1051,7 @@
                         android:layout_marginTop="2dp"
                         android:text="@string/skylark_nav_settings"
                         android:textColor="@color/skylark_text_muted"
-                        android:textSize="11sp" />
+                        android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -1026,13 +1065,15 @@
         android:background="@color/dim_bg"
         android:visibility="gone" />
 
-    <!-- 订阅下拉菜单：上面弹下来的白色大卡片 -->
+    <!-- 订阅下拉菜单：上面弹下来的白色大卡片。
+         paddingTop 按固定头顶部的“＋”行算：16（外层上边距）+ 38（＋按钮）
+         + 10（间距）= 64，卡片正好落在“＋”行下面，不盖住按钮。 -->
     <ScrollView
         android:id="@+id/sv_sub_menu"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:paddingLeft="20dp"
-        android:paddingTop="88dp"
+        android:paddingTop="64dp"
         android:paddingRight="20dp"
         android:paddingBottom="20dp"
         android:visibility="gone">
@@ -1044,7 +1085,7 @@
             android:background="@drawable/skylark_card"
             android:elevation="12dp"
             android:orientation="vertical"
-            android:paddingBottom="8dp">
+            android:paddingBottom="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1164,6 +1205,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
+                    android:buttonTint="@color/radio_tint"
                     android:text="@string/action_update_on_start"
                     android:textColor="@color/skylark_text_secondary"
                     android:textSize="12sp" />

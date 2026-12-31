@@ -69,9 +69,12 @@ class SubUpdateService : Service() {
                     else CfCookieStore(this).get(host)
                 SubFetcher.downloadDetailed(url, cookie)
             }
-            val yaml = dl.body
-            val parsed = SubParser.parse(yaml)
-            if (parsed.proxies.isEmpty()) throw Exception("订阅里没有可用节点")
+            // v2.7.2：订阅 URL 也能吃纯节点 URI 列表 / sing-box /
+            // Surge（先按 YAML 解析，抛错再回落；失败抛回原错、
+            // 不写文件，旧缓存保留）。yaml 是可存盘的文本。
+            val sub = LinkConvert.parseSubscriptionDownload(dl.body)
+            val yaml = sub.yaml
+            val parsed = sub.result
             // v2.3.4：订阅更新差异预览——先把旧节点名记下来（写文件前），
             // 更新完跟新的比，差异文本记进 prefs；失败时不动旧文件
             // （下面 catch 里不写文件），旧缓存保留、代理继续用旧节点跑。

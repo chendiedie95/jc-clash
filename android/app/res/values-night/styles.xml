@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JCGo 主题（夜间档，与 values/styles.xml 同一套写法；颜色走
+     values-night/colors.xml 里的深色值，标题栏深底白字）。 -->
+<resources>
+    <style name="JcgoTheme" parent="android:Theme.Material">
+        <item name="android:windowBackground">@color/skylark_bg</item>
+        <item name="android:colorAccent">@color/brand_blue</item>
+        <item name="android:actionBarStyle">@style/JcgoActionBar</item>
+    </style>
+
+    <style name="JcgoActionBar" parent="android:Widget.Material.ActionBar">
+        <item name="android:background">@color/skylark_card</item>
+        <item name="android:titleTextStyle">@style/JcgoActionBarTitle</item>
+    </style>
+
+    <style name="JcgoActionBarTitle" parent="android:TextAppearance.Material.Widget.ActionBar.Title">
+        <item name="android:textColor">@color/skylark_text</item>
+    </style>
+</resources>

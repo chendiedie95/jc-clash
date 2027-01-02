@@ -1,4 +1,4 @@
-// JCGo —— 精简版 Windows Clash 客户端 v2（原名 JC Clash）
+// JCGo —— Windows 网络调试工具 v2（原名 JC Clash）
 // 单文件 Go 程序：内嵌 mihomo 核心，本地 Web 界面管理，开关即改系统代理。
 // v2 新增：自动更新订阅、更多协议解析（URI 链接列表）、节点延迟、
 // 自动选择策略组、规则/全局/直连模式切换、圆形大开关。
@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.7.4"
+	appVersion      = "2.7.5"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -363,6 +363,15 @@ type App struct {
 	jcInst      *JcCoreCombo
 	jcSocksPort int
 	runningCore appCore
+	// v2.7.5 配置守卫（见 configguard.go）：测试接缝，生产为 nil 时走
+	// 真实实现（validateCoreConfig / ctlOK 轮询 / 停启核心）。
+	guardValidateFn func() error
+	guardHealthFn   func() bool
+	guardRestartFn  func() error
+	// v2.7.5 系统代理崩溃恢复（见 proxyrecovery.go）：启动时检查到上次
+	// 非正常退出且系统代理还指着 JCGo 时置真，界面据此提示用户。
+	proxyRecovered    bool
+	proxyRecoveredMsg string
 }
 
 var app *App
@@ -459,6 +468,9 @@ func main() {
 	// 测试环境设 JCCLASH_NO_WATCHDOG=1 可关掉。
 	maybeStartWatchdog()
 	app.loadState()
+	// v2.7.5 系统代理崩溃恢复：上次非正常退出且系统代理还指着 JCGo 时，
+	// 先恢复成退出前的设置再继续启动（startupRestore 可能重新开代理）。
+	app.checkProxyRecoveryOnStartup(readSystemProxy, restoreSystemProxy)
 	app.readAppUpdateResult()
 	app.loadTraffic()
 	app.loadStability()
@@ -530,6 +542,10 @@ func main() {
 	mux.HandleFunc("/api/netlog", apiNetLog)
 	mux.HandleFunc("/api/connections", apiConnections)
 	mux.HandleFunc("/api/connections/", apiCloseConnection) // 2.7.1：断开单条连接
+	mux.HandleFunc("/api/nettest/ip", apiNetTestIP)       // v2.7.5：网络测试页
+	mux.HandleFunc("/api/nettest/probe", apiNetTestProbe) // v2.7.5：站点探针
+	mux.HandleFunc("/api/nettest/route", apiNetTestRoute) // v2.7.5：Route Probe
+	mux.HandleFunc("/api/nettest/pin", apiNetTestPin)     // v2.7.5：钉规则
 	mux.HandleFunc("/api/favorites", apiFavorites)
 	mux.HandleFunc("/api/autostart", apiAutostart)
 	mux.HandleFunc("/api/core-update", apiCoreUpdate)
@@ -2138,10 +2154,19 @@ func (a *App) refreshSubscription() error {
 	if wasRunning {
 		a.powerOff()
 	}
+	// v2.7.5：应用前备份配置；applyParsedSubscription 可能在 state 更新
+	// 失败前就已经把新配置写盘，失败时不恢复就“旧配置重启”跑的是新配置。
+	if err := a.backupCoreConfig(); err != nil {
+		if wasRunning {
+			_, _ = a.powerOnWithFallback()
+		}
+		return fmt.Errorf("备份当前配置失败: %v", err)
+	}
 	applyErr := retryWithBackoff(backoffDelays(), func() error {
 		return a.applySubscription(a.state.SubscriptionURL)
 	})
 	if applyErr != nil {
+		a.restoreConfigAfterFailedApply()
 		if wasRunning {
 			// 更新失败：用旧配置重新启动，别让代理一直断着
 			if _, err2 := a.powerOnWithFallback(); err2 != nil {
@@ -2151,8 +2176,17 @@ func (a *App) refreshSubscription() error {
 		return applyErr
 	}
 	if _, err := a.powerOnWithFallback(); err != nil {
+		// 新配置起不来且之前在跑：恢复旧配置再起一次
+		if wasRunning {
+			a.restoreConfigAfterFailedApply()
+			if _, err2 := a.powerOnWithFallback(); err2 != nil {
+				return fmt.Errorf("新订阅应用后启动失败，已恢复旧配置（恢复后启动也失败: %v；原错误: %v）", err2, err)
+			}
+			return fmt.Errorf("新订阅应用后启动失败，已恢复旧配置: %v", err)
+		}
 		return err
 	}
+	a.discardCoreConfigBackup()
 	return nil
 }
 
@@ -2314,6 +2348,8 @@ func (a *App) powerOn() error {
 			a.proxySet = false
 		} else {
 			a.proxySet = true
+			// v2.7.5：记一笔崩溃恢复文件（改之前的旧值），干净退出时删掉
+			a.writeProxyRecovery()
 			logger.Printf("已设置系统代理 127.0.0.1:%d", a.mixPort)
 		}
 	}
@@ -2389,6 +2425,8 @@ func (a *App) powerOff() {
 		restoreSystemProxy(a.state.PrevProxyOn, a.state.PrevProxyServer, a.state.PrevProxySaved)
 		a.proxySet = false
 	}
+	// v2.7.5：干净退出，清掉崩溃恢复文件（崩溃时这行跑不到，文件留给下次启动检查）
+	a.clearProxyRecovery()
 	logger.Println("代理已关闭")
 }
 
@@ -2583,6 +2621,8 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		"failover_from":        app.state.FailoverFrom,
 		// v2.3.5：保活与性能（O5/O2/O1）+ 外观（B1/B2/B7/B8）
 		"crashed_last":         app.crashedLast,
+		"proxy_recovered":      app.proxyRecovered,
+		"proxy_recovered_msg":  app.proxyRecoveredMsg,
 		"startup_ms":           app.startupMs,
 		"mem_mb":               appMemMB(),
 		"mcp_enabled":          app.state.MCPEnabled,

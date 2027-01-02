@@ -14,6 +14,7 @@ Apagado</string>
     <string name="delay_url_gstatic">gstatic (predeterminado)</string>
     <string name="status_proxy_off">○ Proxy desactivado</string>
     <string name="action_diagnose">Diagnóstico rápido</string>
+    <string name="action_net_test">Prueba de red</string>
     <string name="traffic_today_zero">Subida 0 B · Bajada 0 B</string>
     <string name="action_download_update">Descargar y actualizar</string>
     <string name="section_skin">Temas</string>

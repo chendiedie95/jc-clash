@@ -17,6 +17,7 @@
     <string name="delay_url_gstatic">gstatic（默认）</string>
     <string name="status_proxy_off">○ 代理未开启</string>
     <string name="action_diagnose">一键诊断</string>
+    <string name="action_net_test">网络测试</string>
     <string name="traffic_today_zero">上行 0 B · 下行 0 B</string>
     <string name="action_download_update">下载并更新</string>
     <string name="section_skin">主题换肤</string>

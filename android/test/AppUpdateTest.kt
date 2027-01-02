@@ -206,7 +206,7 @@ object AppUpdateTest {
 
     private fun testCheckResultText() {
         check(
-            AppUpdate.checkResultText("latest", "v2.7.4", null) == "已是最新版 v2.7.4",
+            AppUpdate.checkResultText("latest", "v2.7.5", null) == "已是最新版 v2.7.5",
             "更新检查：已是最新版要带版本号明说"
         )
         check(

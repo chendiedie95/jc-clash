@@ -283,6 +283,7 @@ func (a *App) selectNodeInternal(name string) error {
 // ================= 订阅导入（/api/subscription 与扫码导入共用） =================
 
 // doImportSubscription 导入一条订阅并重启核心
+// v2.7.5：应用前备份配置；应用失败或应用后起不来时恢复旧配置再起。
 func (a *App) doImportSubscription(rawURL string) (count int, warn string, err error) {
 	a.refreshMu.Lock()
 	defer a.refreshMu.Unlock()
@@ -290,8 +291,15 @@ func (a *App) doImportSubscription(rawURL string) (count int, warn string, err e
 	if wasRunning {
 		a.powerOff()
 	}
+	if err := a.backupCoreConfig(); err != nil {
+		if wasRunning {
+			_, _ = a.powerOnWithFallback()
+		}
+		return 0, "", fmt.Errorf("备份当前配置失败: %v", err)
+	}
 	if err := a.applySubscription(rawURL); err != nil {
 		a.lastErr = err.Error()
+		a.restoreConfigAfterFailedApply()
 		if wasRunning {
 			_, _ = a.powerOnWithFallback()
 		}
@@ -300,8 +308,13 @@ func (a *App) doImportSubscription(rawURL string) (count int, warn string, err e
 	a.lastErr = ""
 	warn, err = a.powerOnWithFallback()
 	if err != nil {
-		return 0, "", err
+		a.restoreConfigAfterFailedApply()
+		if _, err2 := a.powerOnWithFallback(); err2 != nil {
+			return 0, "", fmt.Errorf("新订阅应用后启动失败，已恢复旧配置（恢复后启动也失败: %v；原错误: %v）", err2, err)
+		}
+		return 0, "", fmt.Errorf("新订阅应用后启动失败，已恢复旧配置: %v", err)
 	}
+	a.discardCoreConfigBackup()
 	return len(a.proxies), warn, nil
 }
 
@@ -309,6 +322,7 @@ func (a *App) doImportSubscription(rawURL string) (count int, warn string, err e
 
 // doImportSubscriptionBytes 用给定的页面正文导入一条订阅并重启核心。
 // 浏览器过验证拿到的正文走这里；纯 HTTP 拉取的仍走 doImportSubscription。
+// v2.7.5：同 doImportSubscription，应用前备份、失败恢复旧配置。
 func (a *App) doImportSubscriptionBytes(rawURL string, body []byte) (count int, warn string, err error) {
 	a.refreshMu.Lock()
 	defer a.refreshMu.Unlock()
@@ -316,8 +330,15 @@ func (a *App) doImportSubscriptionBytes(rawURL string, body []byte) (count int, 
 	if wasRunning {
 		a.powerOff()
 	}
+	if err := a.backupCoreConfig(); err != nil {
+		if wasRunning {
+			_, _ = a.powerOnWithFallback()
+		}
+		return 0, "", fmt.Errorf("备份当前配置失败: %v", err)
+	}
 	if err := a.applySubscriptionBytes(rawURL, body); err != nil {
 		a.lastErr = err.Error()
+		a.restoreConfigAfterFailedApply()
 		if wasRunning {
 			_, _ = a.powerOnWithFallback()
 		}
@@ -326,8 +347,13 @@ func (a *App) doImportSubscriptionBytes(rawURL string, body []byte) (count int, 
 	a.lastErr = ""
 	warn, err = a.powerOnWithFallback()
 	if err != nil {
-		return 0, "", err
+		a.restoreConfigAfterFailedApply()
+		if _, err2 := a.powerOnWithFallback(); err2 != nil {
+			return 0, "", fmt.Errorf("新订阅应用后启动失败，已恢复旧配置（恢复后启动也失败: %v；原错误: %v）", err2, err)
+		}
+		return 0, "", fmt.Errorf("新订阅应用后启动失败，已恢复旧配置: %v", err)
 	}
+	a.discardCoreConfigBackup()
 	return len(a.proxies), warn, nil
 }
 

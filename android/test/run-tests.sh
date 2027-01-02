@@ -95,6 +95,8 @@ PURE_BASES="
   app/src/com/jcclash/LanguageKit
   app/src/com/jcclash/CoreRpc
   app/src/com/jcclash/ConfigCompat
+  app/src/com/jcclash/ConfigGuard
+  app/src/com/jcclash/NetTest
   app/src/com/jcclash/GeoUpdate
   app/src/com/jcclash/LinkConvert
   app/src/com/jcclash/MiniJson
@@ -160,6 +162,8 @@ PURE_BASES="
   test/ScanQrTest
   test/SubFormats272Test
   test/PerfBench272Test
+  test/ConfigGuardTest
+  test/NetTestTest
   test/GenTestConfig
 "
 KT_SOURCES=()
@@ -292,6 +296,12 @@ java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.SubFormats272Te
 echo "== run PerfBench272Test =="
 # v2.7.2：性能回归（地区识别缓存 / 查表 / 批量可用率与批量记录；耗时只打印）。
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.PerfBench272Test
+echo "== run ConfigGuardTest =="
+# v2.7.5：切换前校验 + 失败回滚（备份/恢复/校验/回滚）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.ConfigGuardTest
+echo "== run NetTestTest =="
+# v2.7.5：网络测试页纯逻辑（域名规整/IP 解析/连接表匹配/钉规则）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.NetTestTest
 echo "== run JcCoreComboTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$JC_CORE_CLASSES:$ANDROID_JAR" com.jcclash.JcCoreComboTest
 echo "JVM TESTS OK"

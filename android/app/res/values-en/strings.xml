@@ -14,6 +14,7 @@ Off</string>
     <string name="delay_url_gstatic">gstatic (default)</string>
     <string name="status_proxy_off">○ Proxy off</string>
     <string name="action_diagnose">One-tap diagnostics</string>
+    <string name="action_net_test">Network test</string>
     <string name="traffic_today_zero">Up 0 B · Down 0 B</string>
     <string name="action_download_update">Download and update</string>
     <string name="section_skin">Themes</string>

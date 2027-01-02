@@ -1,10 +1,10 @@
 # JCGo
 
-A minimal Clash client built on the open-source [mihomo](https://github.com/MetaCubeX/mihomo) core (formerly JC Clash).
+A minimal network debugging tool built on the open-source [mihomo](https://github.com/MetaCubeX/mihomo) core (formerly JC Clash).
 
 The home screen has only three things: subscriptions, node selection, and the power switch. Everything else lives on the second screen, so the main screen stays uncluttered.
 
-Current version: **v2.4.0** — Android and Windows are updated and released in sync.
+Current version: **v2.7.5** — Android and Windows are updated and released in sync.
 
 ## Download
 

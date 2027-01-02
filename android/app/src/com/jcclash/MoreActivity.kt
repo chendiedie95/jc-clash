@@ -147,6 +147,11 @@ class MoreActivity : Activity() {
         // ---- 一键诊断 ----
         btnDiag.setOnClickListener { runDiagnosis() }
 
+        // ---- 网络测试（v2.7.5）----
+        findViewById<View>(R.id.btn_net_test).setOnClickListener {
+            startActivity(Intent(this@MoreActivity, NetTestActivity::class.java))
+        }
+
         // ---- 连接记录 ----
         findViewById<View>(R.id.btn_conns).setOnClickListener {
             startActivity(Intent(this@MoreActivity, ConnectionsActivity::class.java))
@@ -3150,16 +3155,27 @@ class MoreActivity : Activity() {
             val adBlock = prefs.getBoolean(
                 RoutingRules.PREF_AD_BLOCK, RoutingRules.DEFAULT_AD_BLOCK
             )
-            saveFile(
-                "config.yaml",
-                ConfigGen.buildConfig(
-                    proxies, mode, ensureGeoDataHere(mode), adBlock,
-                    PerAppNodes.rulesFor(
-                        PerAppNodes.parse(prefs.getString(PerAppNodes.PREF_KEY, null)),
-                        SubParser.names(proxies).toSet()
-                    )
+            // v2.7.5 配置守卫：先校验候选配置、备份旧配置；校验不过不写盘、不重启。
+            val candidate = ConfigGen.buildConfig(
+                proxies, mode, ensureGeoDataHere(mode), adBlock,
+                PerAppNodes.rulesFor(
+                    PerAppNodes.parse(prefs.getString(PerAppNodes.PREF_KEY, null)),
+                    SubParser.names(proxies).toSet()
                 )
             )
+            val guardErr = ConfigGuard.validateYaml(candidate)
+            if (guardErr != null) {
+                toast("新配置校验失败，未应用：" + guardErr)
+                return
+            }
+            ConfigGuard.backupConfig(filesDir)
+            try {
+                saveFile("config.yaml", candidate)
+            } catch (e: Exception) {
+                ConfigGuard.restoreBackup(filesDir)
+                toast("生成配置失败，已恢复旧配置：" + e.message)
+                return
+            }
         } catch (e: Exception) {
             toast("生成配置失败：" + e.message)
             return

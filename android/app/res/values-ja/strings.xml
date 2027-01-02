@@ -14,6 +14,7 @@
     <string name="delay_url_gstatic">gstatic（既定）</string>
     <string name="status_proxy_off">○ プロキシ未起動</string>
     <string name="action_diagnose">ワンタップ診断</string>
+    <string name="action_net_test">ネットワークテスト</string>
     <string name="traffic_today_zero">上り 0 B · 下り 0 B</string>
     <string name="action_download_update">ダウンロードして更新</string>
     <string name="section_skin">テーマ</string>

@@ -822,7 +822,7 @@ sleep 1
 
 # 28c. 应用内更新（v2.3.1）+ 开关放最上面
 S=$(curl -s --max-time 5 $UI/api/status)
-chk "$S" '"app_version":"v2.7.4"' "状态里应用版本是 v2.7.4"
+chk "$S" '"app_version":"v2.7.5"' "状态里应用版本是 v2.7.5"
 curl -s --max-time 5 $UI/ -o /tmp/mctest-page.html
 PB=$(grep -b -o 'id="powerBtn"' /tmp/mctest-page.html | head -1 | cut -d: -f1)
 CN=$(grep -b -o 'id="curNode"' /tmp/mctest-page.html | head -1 | cut -d: -f1)
@@ -834,7 +834,7 @@ SU=$(grep -b -o 'id="subUrl"' /tmp/mctest-page.html | head -1 | cut -d: -f1)
 grep -q 'id="appUpdateBtn"' /tmp/mctest-page.html; ok $? "界面有应用更新按钮"
 grep -q 'id="appUpdateBanner"' /tmp/mctest-page.html; ok $? "界面有新版提醒横幅"
 grep -q '"/api/app-update"' "$ROOT/app/main.go"; ok $? "路由注册了 /api/app-update"
-grep -q 'appVersion      = "2.7.4"' "$ROOT/app/main.go"; ok $? "版本号是 2.7.4"
+grep -q 'appVersion      = "2.7.5"' "$ROOT/app/main.go"; ok $? "版本号是 2.7.5"
 grep -q 'id="subMenuBtn"' /tmp/mctest-page.html; ok $? "界面有订阅下拉菜单按钮"
 grep -q 'id="subMenu"' /tmp/mctest-page.html; ok $? "界面有订阅下拉菜单"
 ! grep -q 'id="protoFilter"' /tmp/mctest-page.html; ok $? "协议筛选胶囊已撤（界面上没有 protoFilter）"
@@ -971,7 +971,7 @@ chk "$S" '\"mem_mb\":' "状态里有内存 mem_mb"
 chk "$S" '\"crashed_last\":false' "状态里上次异常退出 false（正常启动）"
 P=$(curl -s --max-time 5 $UI/api/perf)
 chk "$P" '\"ok\":true' "性能接口 ok"
-chk "$P" '\"version\":\"2.7.4\"' "性能接口版本 2.7.4"
+chk "$P" '\"version\":\"2.7.5\"' "性能接口版本 2.7.5"
 chk "$P" '\"delay_workers\":' "性能接口有测速并发数"
 # 30b. 新设置回读：换肤/字号/开关动画/液态玻璃/延迟提醒/自动测速
 R=$(curl -s --max-time 5 -X POST $UI/api/settings -H 'Content-Type: application/json' -d '{"skin":"pink","font_size":"large","switch_anim":"ripple","liquid_glass":true,"dark_auto_sun":true,"latitude":30.59,"longitude":114.3,"latency_alert_enabled":true,"latency_alert_ms":500,"auto_speed_enabled":true,"auto_speed_minutes":30,"auto_speed_switch":false}')
@@ -1160,7 +1160,7 @@ R=$(curl -s --max-time 5 -X POST $UI/api/settings -H 'Content-Type: application/
 chk "$R" '"ok":true' "开 MCP 设置保存 ok"
 R=$(curl -s --max-time 5 $UI/api/mcp/status)
 chk "$R" '"ok":true' "MCP 开了，本机能查状态"
-chk "$R" '"version":"v2.7.4"' "MCP 状态里版本是 v2.7.4"
+chk "$R" '"version":"v2.7.5"' "MCP 状态里版本是 v2.7.5"
 R=$(curl -s --max-time 5 $UI/api/mcp/proxies)
 chk "$R" '测试节点-A' "MCP 查节点列表含 A"
 R=$(curl -s --max-time 5 -X POST $UI/api/settings -H 'Content-Type: application/json' -d '{"mcp_enabled":false}')
@@ -1430,7 +1430,7 @@ R=$(curl -s --max-time 5 $UI/api/rpc/methods)
 chk "$R" 'convert.encodeLinks' "RPC 方法表含 convert.encodeLinks"
 chk "$R" 'delay.test' "RPC 方法表含 delay.test"
 R=$(curl -s --max-time 5 -X POST $UI/api/rpc -H 'Content-Type: application/json' -d '{"method":"core.hello","params":{}}')
-chk "$R" '"version":"v2.7.4"' "RPC core.hello 返回 v2.7.4"
+chk "$R" '"version":"v2.7.5"' "RPC core.hello 返回 v2.7.5"
 R=$(curl -s --max-time 5 -X POST $UI/api/rpc -H 'Content-Type: application/json' -d '{"method":"mesh.status","params":{}}')
 chk "$R" '"ok":false' "RPC 未注册方法 mesh.status 报未知（不编造）"
 # 33b. 配置检查：未知键点名

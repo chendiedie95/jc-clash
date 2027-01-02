@@ -119,17 +119,34 @@ class SubUpdateService : Service() {
             var restartSkipped = false
             if (MiniVpnService.running) {
                 // 代理在跑：重写配置并重启核心，新节点立即生效
-                saveFile(
-                    "config.yaml", ConfigGen.buildConfig(
-                        parsed.proxies, mode, ensureGeoData(mode), adBlock,
-                        PerAppNodes.rulesFor(
-                            PerAppNodes.parse(
-                                prefs.getString(PerAppNodes.PREF_KEY, null)
-                            ),
-                            names.toSet()
-                        )
+                // v2.7.5 配置守卫：先校验候选配置，校验不过不写盘、不重启，
+                // 旧配置继续用（订阅缓存已更新，下次手动更新/开启时再试）。
+                val candidate = ConfigGen.buildConfig(
+                    parsed.proxies, mode, ensureGeoData(mode), adBlock,
+                    PerAppNodes.rulesFor(
+                        PerAppNodes.parse(
+                            prefs.getString(PerAppNodes.PREF_KEY, null)
+                        ),
+                        names.toSet()
                     )
                 )
+                val guardErr = ConfigGuard.validateYaml(candidate)
+                if (guardErr != null) {
+                    result = "订阅已更新，但新配置校验失败，未应用：" + guardErr +
+                        "（旧配置继续用）"
+                    finish(result)
+                    return
+                }
+                ConfigGuard.backupConfig(filesDir)
+                try {
+                    saveFile("config.yaml", candidate)
+                } catch (e: Exception) {
+                    ConfigGuard.restoreBackup(filesDir)
+                    result = "订阅已更新，但写配置失败，已恢复旧配置：" +
+                        (e.message ?: e.toString())
+                    finish(result)
+                    return
+                }
                 // 记下用户点关的代数：800ms 内用户点了关就不重开
                 val gen = MiniVpnService.lifecycle.currentUserStopGeneration()
                 stopService(Intent(this, MiniVpnService::class.java))

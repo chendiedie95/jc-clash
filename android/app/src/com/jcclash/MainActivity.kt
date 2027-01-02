@@ -2012,13 +2012,61 @@ class MainActivity : Activity() {
      * 写明“下次启动核心时生效”），所以在跑就重写配置 + restartProxy，
      * 没在跑就只保存，下次开启时生效。
      */
+    /** v2.7.5 配置守卫：校验候选配置、备份旧配置；校验不过返回 null（已提示）。 */
+    private fun buildValidatedConfig(): String? {
+        val candidate = try {
+            buildConfigWithAll()
+        } catch (e: Exception) {
+            toast("生成配置失败：" + e.message)
+            return null
+        }
+        val err = ConfigGuard.validateYaml(candidate)
+        if (err != null) {
+            toast("新配置校验失败，未应用：" + err)
+            return null
+        }
+        return candidate
+    }
+
+    /** v2.7.5：上次守卫重起待健康检查（见 applyRulesChange）。 */
+    private var pendingConfigGuard = false
+
+    /** v2.7.5：回滚重起时用恢复好的旧文件，不重写配置（否则回滚被覆盖）。 */
+    private var skipNextConfigWrite = false
+
     private fun applyRulesChange(note: String) {
         updateRulesView()
-        if (MiniVpnService.running) {
-            restartProxy()
-            toast(note + "，正在重启代理生效")
-        } else {
+        if (!MiniVpnService.running) {
             toast(note + "，下次开启代理时生效")
+            return
+        }
+        // v2.7.5 配置守卫：先校验候选配置，校验不过不重启；
+        // 重启后 20 秒做健康检查（控制器可达），不健康就恢复旧配置再重启一次。
+        if (buildValidatedConfig() == null) return
+        pendingConfigGuard = true
+        restartProxy()
+        handler.postDelayed({ checkConfigGuardHealth() }, 20000)
+        toast(note + "，正在重启代理生效")
+    }
+
+    /** 守卫健康检查：跑起来但控制器还连不上，说明新配置有问题，回滚旧配置。 */
+    private fun checkConfigGuardHealth() {
+        if (!pendingConfigGuard) return
+        pendingConfigGuard = false
+        if (!MiniVpnService.running) return // 用户关了或启动失败，不动
+        val healthy = try {
+            DelayTester.isControllerReachable(ConfigGen.CONTROLLER_PORT, 2000)
+        } catch (e: Exception) {
+            false
+        }
+        if (healthy) {
+            ConfigGuard.discardBackup(filesDir)
+            return
+        }
+        if (ConfigGuard.restoreBackup(filesDir)) {
+            skipNextConfigWrite = true
+            restartProxy()
+            toast("新配置应用后核心无响应，已恢复旧配置")
         }
     }
 
@@ -2140,6 +2188,10 @@ class MainActivity : Activity() {
                     if (MiniVpnService.running) switchNodeSeamless(node)
                     else refreshNodeList()
                 }
+            }
+            // v2.7.5：网络测试页钉规则后回来应用（规则已写进 prefs）
+            "com.jcclash.APPLY_PINNED_RULE" -> {
+                applyRulesChange(intent.getStringExtra("note") ?: "规则已添加")
             }
         }
     }
@@ -2391,8 +2443,10 @@ class MainActivity : Activity() {
                 toast("当前节点不支持自研核，已用默认核心启动")
             }
         }
+        // v2.7.5 配置守卫：先校验候选配置，校验不过不写盘、不启动。
+        val candidate = buildValidatedConfig() ?: return
         try {
-            saveFile("config.yaml", buildConfigWithAll())
+            saveFile("config.yaml", candidate)
         } catch (e: Exception) {
             toast("生成配置失败：" + e.message)
             return
@@ -2421,13 +2475,22 @@ class MainActivity : Activity() {
         }
         startRetryCount = 0
         // 换节点 / 换模式重启时配置要按当前选择重写
-        try {
-            if (proxies.isNotEmpty() && selectedNode != null) {
-                saveFile("config.yaml", buildConfigWithAll())
+        // v2.7.5 配置守卫：先校验候选配置、备份旧配置；校验不过不写盘、不重启。
+        // 回滚重起（skipNextConfigWrite）时用恢复好的旧文件，不重写。
+        if (proxies.isNotEmpty() && selectedNode != null) {
+            if (skipNextConfigWrite) {
+                skipNextConfigWrite = false
+            } else {
+                val candidate = buildValidatedConfig() ?: return
+                ConfigGuard.backupConfig(filesDir)
+                try {
+                    saveFile("config.yaml", candidate)
+                } catch (e: Exception) {
+                    ConfigGuard.restoreBackup(filesDir)
+                    toast("生成配置失败，已恢复旧配置：" + e.message)
+                    return
+                }
             }
-        } catch (e: Exception) {
-            toast("生成配置失败：" + e.message)
-            return
         }
         val i = Intent(this, MiniVpnService::class.java)
         i.putExtra("node", selectedNode)

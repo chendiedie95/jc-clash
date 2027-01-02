@@ -841,21 +841,16 @@ func validCustomRule(cr CustomRule) error {
 	return validRuleItem(customRuleToItem(cr), nil, nil)
 }
 
-// rewriteAndRestart 重写核心配置；核心在跑就重启生效
+// rewriteAndRestart 重写核心配置；核心在跑就重启生效。
+// v2.7.5：走配置守卫（见 configguard.go）——先备份、mihomo -t 校验、
+// 应用后查控制器健康，失败自动恢复旧配置并提示。
 func (a *App) rewriteAndRestart() error {
 	if len(a.proxyMaps) == 0 {
 		return nil
 	}
-	if err := a.writeCoreConfig(a.proxyMaps, a.proxies); err != nil {
-		return err
-	}
-	if a.running {
-		a.powerOff()
-		if _, err := a.powerOnWithFallback(); err != nil {
-			return err
-		}
-	}
-	return nil
+	return a.applyConfigGuarded(func() error {
+		return a.writeCoreConfig(a.proxyMaps, a.proxies)
+	})
 }
 
 func apiCustomRules(w http.ResponseWriter, r *http.Request) {
@@ -961,6 +956,8 @@ func (a *App) upsertSubscription(rawURL string) {
 }
 
 // switchToSubscription 切换到另一条已保存的订阅（会重启核心）
+// v2.7.5：应用前备份配置；应用失败或应用后起不来时恢复旧配置再起，
+// 别让磁盘上那份新配置把“旧配置重启”变成“新配置重启”。
 func (a *App) switchToSubscription(rawURL string) error {
 	a.refreshMu.Lock()
 	defer a.refreshMu.Unlock()
@@ -968,7 +965,14 @@ func (a *App) switchToSubscription(rawURL string) error {
 	if wasRunning {
 		a.powerOff()
 	}
+	if err := a.backupCoreConfig(); err != nil {
+		if wasRunning {
+			_, _ = a.powerOnWithFallback()
+		}
+		return fmt.Errorf("备份当前配置失败: %v", err)
+	}
 	if err := a.applySubscription(rawURL); err != nil {
+		a.restoreConfigAfterFailedApply()
 		if wasRunning {
 			_, _ = a.powerOnWithFallback()
 		}
@@ -976,9 +980,15 @@ func (a *App) switchToSubscription(rawURL string) error {
 	}
 	if wasRunning {
 		if _, err := a.powerOnWithFallback(); err != nil {
-			return err
+			// 新配置起不来：恢复旧配置再起一次
+			a.restoreConfigAfterFailedApply()
+			if _, err2 := a.powerOnWithFallback(); err2 != nil {
+				return fmt.Errorf("新订阅应用后启动失败，已恢复旧配置（恢复后启动也失败: %v；原错误: %v）", err2, err)
+			}
+			return fmt.Errorf("新订阅应用后启动失败，已恢复旧配置: %v", err)
 		}
 	}
+	a.discardCoreConfigBackup()
 	return nil
 }
 
@@ -989,6 +999,13 @@ func (a *App) applyAggregated() (int, int, error) {
 	wasRunning := a.running
 	if wasRunning {
 		a.powerOff()
+	}
+	// v2.7.5：应用前备份配置；写配置失败或应用后起不来时恢复旧配置。
+	if err := a.backupCoreConfig(); err != nil {
+		if wasRunning {
+			_, _ = a.powerOnWithFallback()
+		}
+		return 0, 0, fmt.Errorf("备份当前配置失败: %v", err)
 	}
 	var allMaps []interface{}
 	var allNames []string
@@ -1054,6 +1071,7 @@ func (a *App) applyAggregated() (int, int, error) {
 		return 0, 0, fmt.Errorf("全部订阅都拉取失败")
 	}
 	if err := a.writeCoreConfig(allMaps, allNames); err != nil {
+		a.restoreConfigAfterFailedApply()
 		if wasRunning {
 			_, _ = a.powerOnWithFallback()
 		}
@@ -1076,9 +1094,15 @@ func (a *App) applyAggregated() (int, int, error) {
 	logger.Printf("已聚合 %d 条订阅，共 %d 个节点（去重 %d 个）", len(a.state.Subscriptions)-failed, len(allNames), duplicates)
 	if wasRunning {
 		if _, err := a.powerOnWithFallback(); err != nil {
-			return len(allNames), duplicates, err
+			// 新配置起不来：恢复旧配置再起一次
+			a.restoreConfigAfterFailedApply()
+			if _, err2 := a.powerOnWithFallback(); err2 != nil {
+				return len(allNames), duplicates, fmt.Errorf("聚合订阅应用后启动失败，已恢复旧配置（恢复后启动也失败: %v；原错误: %v）", err2, err)
+			}
+			return len(allNames), duplicates, fmt.Errorf("聚合订阅应用后启动失败，已恢复旧配置: %v", err)
 		}
 	}
+	a.discardCoreConfigBackup()
 	return len(allNames), duplicates, nil
 }
 

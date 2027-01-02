@@ -138,6 +138,8 @@
   .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 22px 0 14px; }
   .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--divider); }
   .tbl-wrap { overflow-x: auto; }
+  /* v2.7.5 网络测试页：延迟/流量/IP 数字用等宽字体，不抖动（见 docs/ui-spec.md） */
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
   table.conn { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 520px; }
   table.conn th, table.conn td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--kv-border); white-space: nowrap; }
   table.conn th { color: var(--muted); font-weight: normal; }
@@ -380,6 +382,7 @@
     <button class="nav-btn" id="nav-subs" data-page="subs">📥 <span class="lbl">订阅</span></button>
     <button class="nav-btn" id="nav-rules" data-page="rules">🚦 <span class="lbl">规则</span></button>
     <button class="nav-btn" id="nav-connections" data-page="connections">🔗 <span class="lbl">连接</span></button>
+    <button class="nav-btn" id="nav-nettest" data-page="nettest">🧪 <span class="lbl">网络测试</span></button>
     <button class="nav-btn" id="nav-logs" data-page="logs">📋 <span class="lbl">日志</span></button>
     <button class="nav-btn" id="nav-settings" data-page="settings">⚙️ <span class="lbl">设置</span></button>
     <div class="side-foot">JCGo · 代理客户端</div>
@@ -515,6 +518,7 @@
       <div class="kv"><span>界面进程内存</span><b id="perfMem">—</b></div>
       <div class="kv"><span>测速并发（自适应）</span><b id="perfWorkers">—</b></div>
       <div class="kv"><span>上次异常退出</span><b id="perfCrash">—</b></div>
+      <div class="kv" id="proxyRecoveredRow" style="display:none"><span>系统代理恢复</span><b id="proxyRecovered">—</b></div>
       <div style="margin-top:10px"><button class="btn gray small" id="perfBtn">刷新</button></div>
       <div class="muted" style="margin-top:8px">内存是沙箱/真机实测口径：界面进程堆上限 64MB，核心另有 96MB 上限；地理库只在懒人规则下加载。</div>
     </div>
@@ -922,6 +926,55 @@
         </table>
       </div>
       <div class="muted" style="margin-top:8px">只存本机内存，代理关了就清空，不写盘、不上传。</div>
+    </div>
+    </section>
+    <section class="page" id="page-nettest">
+      <div class="page-head">网络测试</div>
+    <div class="card set-card">
+      <h2>🌐 直连 vs 代理的出口 IP</h2>
+      <div class="row" style="margin-bottom:8px">
+        <span class="muted">并排对比：同一时间直连和代理各拿到什么出口 IP</span>
+        <button class="btn small" id="nettestIpBtn">测一下</button>
+      </div>
+      <div class="tbl-wrap">
+        <table class="conn">
+          <thead><tr><th></th><th>IPv4</th><th>IPv6</th></tr></thead>
+          <tbody>
+            <tr><td>直连</td><td class="mono" id="ntDirect4">—</td><td class="mono" id="ntDirect6">—</td></tr>
+            <tr><td>代理</td><td class="mono" id="ntProxy4">—</td><td class="mono" id="ntProxy6">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="muted" style="margin-top:8px" id="ntIpNote">测不到的格子显示原因，不写假 IP。代理未开启时代理那行是“代理未开启”。</div>
+    </div>
+    <div class="card set-card">
+      <h2>🔍 站点探针</h2>
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <input type="text" id="ntProbeDomain" placeholder="输入域名，如 www.google.com" style="flex:1">
+        <button class="btn small" id="ntProbeBtn">探一下</button>
+      </div>
+      <div class="kv"><span>直连</span><b class="mono" id="ntProbeDirect">—</b></div>
+      <div class="kv"><span>代理</span><b class="mono" id="ntProbeProxy">—</b></div>
+      <div class="muted" style="margin-top:8px" id="ntProbeResolved">—</div>
+    </div>
+    <div class="card set-card">
+      <h2>🛣 Route Probe：这站点走了哪条路</h2>
+      <div class="row" style="gap:8px; margin-bottom:8px">
+        <input type="text" id="ntRouteDomain" placeholder="输入域名，如 www.youtube.com" style="flex:1">
+        <button class="btn small" id="ntRouteBtn">查一下</button>
+      </div>
+      <div class="kv"><span>命中的规则</span><b id="ntRouteRule">—</b></div>
+      <div class="kv"><span>链路</span><b id="ntRouteChains">—</b></div>
+      <div class="muted" style="margin-top:8px" id="ntRouteNote">—</div>
+      <div class="row" style="gap:8px; margin-top:10px">
+        <select id="ntPinTarget">
+          <option value="PROXY">走代理</option>
+          <option value="DIRECT">直连</option>
+          <option value="REJECT">拒绝</option>
+        </select>
+        <button class="btn small" id="ntPinBtn">📌 钉规则：把这个域名写进自定义规则</button>
+      </div>
+      <div class="muted" style="margin-top:8px">钉完立即生效（重写配置并重启核心，失败自动恢复旧配置）。</div>
     </div>
     </section>
     <section class="page" id="page-logs">
@@ -1533,6 +1586,11 @@ async function refreshStatus() {
     if (s.startup_ms) $('perfStartup').textContent = s.startup_ms + ' ms';
     if (s.mem_mb) $('perfMem').textContent = '约 ' + s.mem_mb + ' MB（堆上限 64MB）';
     $('perfCrash').textContent = s.crashed_last ? '有（上次是被杀掉/崩溃的，已清理残留核心）' : '没有';
+    // v2.7.5：上次异常退出且系统代理还指着 JCGo 时，启动已恢复成退出前的设置
+    if (s.proxy_recovered) {
+      $('proxyRecoveredRow').style.display = '';
+      $('proxyRecovered').textContent = s.proxy_recovered_msg || '已恢复成退出前的设置';
+    }
     // v2.3.4 外观（B1/B2/B6/B8/L1）：状态里带回来，第一次加载后应用
     if (s.skin !== undefined) applySkin(s.skin);
     if (s.icon_variant !== undefined) applyIconVariant(s.icon_variant);
@@ -2514,6 +2572,90 @@ async function refreshConnections() {
     });
   } catch(e) {}
 }
+
+// v2.7.5 网络测试页：直连 vs 代理 IP 对比、站点探针、Route Probe、钉规则。
+// 测不到的一律显示“—”或原因，绝不写 0、不编数字（见 docs/ui-spec.md）。
+function ntIpCell(o) {
+  if (!o) return '—';
+  if (o.ip) return o.ip + '（' + o.ms + 'ms）';
+  return '— ' + (o.error || '未知');
+}
+async function refreshNetTestIP() {
+  const btn = $('nettestIpBtn');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/nettest/ip', null, 'GET');
+    if (!r.ok) { $('ntIpNote').textContent = '测失败：' + (r.error || '未知错误'); return; }
+    $('ntDirect4').textContent = ntIpCell(r.direct && r.direct.v4);
+    $('ntDirect6').textContent = ntIpCell(r.direct && r.direct.v6);
+    $('ntProxy4').textContent = ntIpCell(r.proxy && r.proxy.v4);
+    $('ntProxy6').textContent = ntIpCell(r.proxy && r.proxy.v6);
+    $('ntIpNote').textContent = r.running ? '代理在跑，代理那行是当前节点的出口。' : '代理未开启，代理那行显示“代理未开启”。';
+  } catch(e) {
+    $('ntIpNote').textContent = '测失败：' + e;
+  } finally { btn.disabled = false; }
+}
+function ntProbeCell(o) {
+  if (!o) return '—';
+  if (o.status) return 'HTTP ' + o.status + '（' + o.ms + 'ms）';
+  return '— ' + (o.error || '未知');
+}
+async function runNetTestProbe() {
+  const domain = $('ntProbeDomain').value.trim();
+  if (!domain) { alert('先输入域名'); return; }
+  const btn = $('ntProbeBtn');
+  btn.disabled = true;
+  $('ntProbeDirect').textContent = '测中…';
+  $('ntProbeProxy').textContent = '测中…';
+  try {
+    const r = await api('/api/nettest/probe?domain=' + encodeURIComponent(domain), null, 'GET');
+    if (!r.ok) { alert('探针失败：' + (r.error || '未知错误')); return; }
+    $('ntProbeDirect').textContent = ntProbeCell(r.direct);
+    $('ntProbeProxy').textContent = ntProbeCell(r.proxy);
+    $('ntProbeResolved').textContent = (r.resolved && r.resolved.length)
+      ? '解析到：' + r.resolved.join('、') : '域名解析不到（DNS 失败）';
+  } catch(e) { alert('探针失败：' + e); }
+  finally { btn.disabled = false; }
+}
+async function runNetTestRoute() {
+  const domain = $('ntRouteDomain').value.trim();
+  if (!domain) { alert('先输入域名'); return; }
+  const btn = $('ntRouteBtn');
+  btn.disabled = true;
+  $('ntRouteRule').textContent = '查中…';
+  $('ntRouteChains').textContent = '—';
+  $('ntRouteNote').textContent = '—';
+  try {
+    const r = await api('/api/nettest/route?domain=' + encodeURIComponent(domain), null, 'GET');
+    if (!r.ok) { alert('查失败：' + (r.error || '未知错误')); return; }
+    if (!r.found) {
+      $('ntRouteRule').textContent = '—';
+      $('ntRouteChains').textContent = '—';
+      $('ntRouteNote').textContent = r.note || '没找到';
+      return;
+    }
+    $('ntRouteRule').textContent = r.rule || '—';
+    $('ntRouteChains').textContent = r.chains || '—';
+    $('ntRouteNote').textContent = r.note || '';
+  } catch(e) { alert('查失败：' + e); }
+  finally { btn.disabled = false; }
+}
+async function pinNetTestRule() {
+  const domain = ($('ntRouteDomain').value.trim() || $('ntProbeDomain').value.trim());
+  if (!domain) { alert('先在上面输入域名（站点探针或 Route Probe 任一框都行）'); return; }
+  const btn = $('ntPinBtn');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/nettest/pin', {domain: domain, target: $('ntPinTarget').value});
+    if (!r.ok) { alert('钉规则失败：' + (r.error || '未知错误')); return; }
+    alert('已钉规则：' + r.domain + ' → ' + (r.target === 'DIRECT' ? '直连' : r.target === 'REJECT' ? '拒绝' : '走代理'));
+  } catch(e) { alert('钉规则失败：' + e); }
+  finally { btn.disabled = false; }
+}
+$('nettestIpBtn').onclick = refreshNetTestIP;
+$('ntProbeBtn').onclick = runNetTestProbe;
+$('ntRouteBtn').onclick = runNetTestRoute;
+$('ntPinBtn').onclick = pinNetTestRule;
 
 $('powerBtn').onclick = async () => {
   const turningOn = !running;
@@ -3852,7 +3994,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // 侧边栏分页（2.7.1，参考 Clash Verge 的页面结构）
-const PAGES = ['home', 'proxies', 'subs', 'rules', 'connections', 'logs', 'settings'];
+const PAGES = ['home', 'proxies', 'subs', 'rules', 'connections', 'nettest', 'logs', 'settings'];
 // v2.7.2（性能）：各页首次切入时才拉自己的数据（启动时不再全量拉）
 const pageLoaded = {};
 function showPage(name) {
@@ -3865,6 +4007,7 @@ function showPage(name) {
   });
   try { localStorage.setItem('jcgo_page', name); } catch (e) {}
   if (name === 'connections') { refreshConnections(); refreshNetLog(); }
+  if (name === 'nettest' && !pageLoaded.nettest) { pageLoaded.nettest = true; refreshNetTestIP(); }
   if (name === 'logs') loadLogs();
   if (name === 'proxies') refreshNodes();
   if (name === 'rules' && !pageLoaded.rules) { pageLoaded.rules = true; refreshRules(); }

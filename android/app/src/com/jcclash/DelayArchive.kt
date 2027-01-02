@@ -113,6 +113,31 @@ class DelayArchive private constructor() {
         @JvmStatic
         fun count(dir: File?): Int = readAll(dir).size
 
+        /**
+         * v2.9.0：订阅刷新改了节点名时，把存档里旧名下的记录改成新名，
+         * 测速历史不断链。只改 renamed 里列出的旧名；同名换节点的
+         * （指纹变了）调用方不列进来，旧记录留在旧名下、不串到新节点。
+         */
+        @JvmStatic
+        fun rename(dir: File?, renamed: Map<String, String>): Int {
+            if (dir == null || renamed.isEmpty()) return 0
+            return try {
+                val entries = readAll(dir)
+                var changed = 0
+                val out = entries.map {
+                    val nn = renamed[it.node]
+                    if (nn != null) {
+                        changed++
+                        Entry(it.timeMs, nn, it.ms)
+                    } else it
+                }
+                if (changed > 0) writeAll(dir, out)
+                changed
+            } catch (ignored: Exception) {
+                0
+            }
+        }
+
         private fun readAll(dir: File?): List<Entry> {
             val out = ArrayList<Entry>()
             try {

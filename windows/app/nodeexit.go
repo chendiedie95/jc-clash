@@ -27,7 +27,10 @@ import (
 )
 
 // NodeExitInfo：一个节点的出口探针结果（只存掩码 IP）。
+// v2.9.0：缓存的键改成节点 ID（Node 是显示名），订阅刷新改了名
+// 探针记录还认得出同一节点。
 type NodeExitInfo struct {
+	ID       string `json:"id"`
 	Node     string `json:"node"`
 	MaskedIP string `json:"masked_ip"`
 	Country  string `json:"country"`
@@ -96,24 +99,47 @@ func pickNodeExitBatch(cands []nodeExitCandidate, lastProbe map[string]int64, no
 	return out
 }
 
-// nodeExitGet：取缓存（没测过返回 false）。
-func (a *App) nodeExitGet(name string) (NodeExitInfo, bool) {
+// nodeExitGet：按节点 ID 取缓存（没测过返回 false）。
+func (a *App) nodeExitGet(id string) (NodeExitInfo, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.state.NodeExit == nil {
 		return NodeExitInfo{}, false
 	}
-	info, ok := a.state.NodeExit[name]
+	info, ok := a.state.NodeExit[id]
 	return info, ok
 }
 
-// nodeExitPut：写缓存并存盘。
+// nodeExitIDForName：节点名 → 节点 ID（先按池里的 lock，找不到按
+// 节点定义算指纹；池里也没有就返回名字本身当键，老数据还能对上）。
+func (a *App) nodeExitIDForName(name string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	pool := a.nodePoolLocked()
+	if id := pool.idForName(a.currentSubKeyLocked(), name); id != "" {
+		return id
+	}
+	for _, p := range a.proxyMaps {
+		if m, ok := p.(map[string]interface{}); ok {
+			if n, _ := m["name"].(string); n == name {
+				return nodeIDFor(m)
+			}
+		}
+	}
+	return name
+}
+
+// nodeExitPut：写缓存并存盘（键是节点 ID，ID 为空时回落到名字）。
 func (a *App) nodeExitPut(info NodeExitInfo) {
+	key := info.ID
+	if key == "" {
+		key = info.Node
+	}
 	a.mu.Lock()
 	if a.state.NodeExit == nil {
 		a.state.NodeExit = map[string]NodeExitInfo{}
 	}
-	a.state.NodeExit[info.Node] = info
+	a.state.NodeExit[key] = info
 	a.mu.Unlock()
 	a.saveState()
 }
@@ -166,7 +192,7 @@ func buildNodeExitTempConfig(nodeDef map[string]interface{}, name string, mixPor
 // probeNodeExitCurrent：探当前节点的出口（经本机混合端口，多源回落）。
 func (a *App) probeNodeExitCurrent(name string) NodeExitInfo {
 	now := time.Now().UnixMilli()
-	fail := NodeExitInfo{Node: name, ProbedAt: now}
+	fail := NodeExitInfo{ID: a.nodeExitIDForName(name), Node: name, ProbedAt: now}
 	a.mu.Lock()
 	running := a.running
 	a.mu.Unlock()
@@ -180,7 +206,7 @@ func (a *App) probeNodeExitCurrent(name string) NodeExitInfo {
 		return fail
 	}
 	return NodeExitInfo{
-		Node: name, MaskedIP: maskIP(res.IP),
+		ID: fail.ID, Node: name, MaskedIP: maskIP(res.IP),
 		Country: res.Country, Org: res.Org, OK: true, ProbedAt: now,
 	}
 }
@@ -189,7 +215,7 @@ func (a *App) probeNodeExitCurrent(name string) NodeExitInfo {
 // 找不到节点定义、核心文件缺失、校验/启动/查询失败都返回 OK=false，不编数字。
 func (a *App) probeNodeExitTempCore(name string) NodeExitInfo {
 	now := time.Now().UnixMilli()
-	fail := NodeExitInfo{Node: name, ProbedAt: now}
+	fail := NodeExitInfo{ID: a.nodeExitIDForName(name), Node: name, ProbedAt: now}
 	a.mu.Lock()
 	var def map[string]interface{}
 	for _, p := range a.proxyMaps {
@@ -264,7 +290,7 @@ func (a *App) probeNodeExitTempCore(name string) NodeExitInfo {
 		return fail
 	}
 	return NodeExitInfo{
-		Node: name, MaskedIP: maskIP(res.IP),
+		ID: fail.ID, Node: name, MaskedIP: maskIP(res.IP),
 		Country: res.Country, Org: res.Org, OK: true, ProbedAt: now,
 	}
 }
@@ -365,8 +391,9 @@ func apiNodeExit(w http.ResponseWriter, r *http.Request) {
 			favs[f] = true
 		}
 		lastProbe := map[string]int64{}
-		for name, info := range app.state.NodeExit {
-			lastProbe[name] = info.ProbedAt
+		for _, info := range app.state.NodeExit {
+			// v2.9.0：缓存的键是节点 ID，批量挑选按名字算，取显示名的上次探针时间。
+			lastProbe[info.Node] = info.ProbedAt
 		}
 		app.mu.Unlock()
 		inGroup := app.nodeExitCurrentGroup()

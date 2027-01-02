@@ -1846,6 +1846,15 @@
                 android:textColor="@color/ink" />
 
             <Button
+                android:id="@+id/btn_v290_nodepool"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="节点池"
+                android:textColor="@color/ink" />
+
+            <Button
                 android:id="@+id/btn_plus_subqr"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

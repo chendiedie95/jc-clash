@@ -303,6 +303,8 @@ func (a *App) applyLocalNodes(maps []interface{}, names []string, selected strin
 	if len(names) == 0 {
 		return errors.New("扫码节点是空的")
 	}
+	// v2.9.0：扫码/本地节点也进节点池（订阅键 "local"）。
+	a.refreshNodePool("local", maps)
 	if err := a.writeCoreConfig(maps, names); err != nil {
 		return err
 	}

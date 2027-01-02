@@ -199,13 +199,14 @@ class ConfigGen private constructor() {
             ruleSetRules: List<String>,
             healthTolerance: Int = 50,
             healthLazy: Boolean = true,
-            ipv6Mode: Int = 0
+            ipv6Mode: Int = 0,
+            composedGroups: List<Map<String, Any?>> = emptyList()
         ): String {
             return buildConfigFull(
                 proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
                 siteRules, extraRules, chainOverrides, activeDns,
                 ruleProviders, ruleSetRules,
-                healthTolerance, healthLazy, ipv6Mode
+                healthTolerance, healthLazy, ipv6Mode, composedGroups
             )
         }
 
@@ -259,6 +260,9 @@ class ConfigGen private constructor() {
          * ipv6Mode：0=自动（当前行为：核心与 DNS 都不用 IPv6），
          * 1=禁用 IPv6（同自动，写死），2=偏好 IPv4（核心可用 IPv6，
          * DNS 只解析 A 记录，连接优先走 IPv4）。
+         * v2.9.0：composedGroups 是拼装分组解析好的 proxy-groups
+         * 条目（NodePool.ComposedGroup.toGroupMap 出来的，成员已是
+         * 当前节点名、不在的已丢掉）；为空时行为与旧版一致。
          */
         @JvmStatic
         fun buildConfigFull(
@@ -277,7 +281,8 @@ class ConfigGen private constructor() {
             ruleSetRules: List<String>,
             healthTolerance: Int = 50,
             healthLazy: Boolean = true,
-            ipv6Mode: Int = 0
+            ipv6Mode: Int = 0,
+            composedGroups: List<Map<String, Any?>> = emptyList()
         ): String {
             val effectiveMode = if (mode == MODE_RULE || mode == MODE_GLOBAL || mode == MODE_DIRECT) {
                 mode
@@ -385,6 +390,20 @@ class ConfigGen private constructor() {
             groups.add(global)
             // v2.3.4：用户自建策略组（url-test / fallback / load-balance / select）
             for (d in extraGroups) groups.add(ProxyGroups.toYamlMap(d))
+            // v2.9.0：拼装分组（跨订阅拼的自定义组；成员已解析成当前
+            // 节点名，名字撞内置组或成员为空的调用方已过滤，这里只做
+            // 最后一道防线：名字/类型/成员不对的直接跳过）。
+            for (g in composedGroups) {
+                val gName = g["name"]?.toString() ?: continue
+                if (gName == AUTO_GROUP_NAME || gName == GROUP_NAME || gName == GLOBAL_GROUP_NAME) continue
+                val gType = g["type"]?.toString() ?: continue
+                if (gType != "select" && gType != "url-test") continue
+                @Suppress("UNCHECKED_CAST")
+                val members = (g["proxies"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+                if (members.isEmpty()) continue
+                if (members.any { !names.contains(it) }) continue
+                groups.add(g)
+            }
             cfg["proxy-groups"] = groups
 
             // rule 模式：Geo 数据库就绪用完整分流规则（广告开关决定有没有

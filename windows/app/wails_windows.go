@@ -55,6 +55,11 @@ func runDesktop(mux *http.ServeMux) {
 		},
 		// 关窗口只隐藏到托盘，不退出（和原来“关掉浏览器窗口不退出”一致）
 		HideWindowOnClose: true,
+		// v2.9.0：关闭窗口行为（默认藏托盘=现状；设置里可改成“关窗口即退出”
+		// 或“每次问一次”，见 closebehavior.go）。
+		OnBeforeClose: func(ctx context.Context) (prevent bool) {
+			return handleBeforeClose(ctx)
+		},
 		// 每次导航完成都调：浏览器导入进行中时，给当前页重注 watcher 脚本
 		// （验证页会多次跳转，每次都要重注；脚本自己有幂等保护）。
 		OnDomReady: func(ctx context.Context) {
@@ -90,5 +95,47 @@ func wailsShowWindow() {
 func wailsQuit() {
 	if wailsCtx != nil {
 		runtime.Quit(wailsCtx)
+	}
+}
+
+// handleBeforeClose：关窗口时的行为（v2.9.0，决策见 closebehavior.go）。
+// 返回 true 表示拦住 Wails 的默认关闭（由这里按选择处理），
+// 返回 false 表示放行（HideWindowOnClose 会把窗口藏到托盘）。
+func handleBeforeClose(ctx context.Context) bool {
+	app.mu.Lock()
+	behavior := normalizeCloseBehavior(app.state.CloseBehavior)
+	app.mu.Unlock()
+	switch closeAction(behavior) {
+	case "quit":
+		go wailsQuit()
+		return true
+	case "ask":
+		choice, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
+			Type:          runtime.QuestionDialog,
+			Title:         "关闭 JCGo",
+			Message:       "关窗口后，代理要不要继续在托盘运行？",
+			Buttons:       closeBehaviorChoices,
+			DefaultButton: "留在托盘",
+			CancelButton:  "取消",
+		})
+		if err != nil {
+			return true // 对话框弹不出来就先不关，别误杀
+		}
+		action, remember, nb := applyCloseChoice(choice)
+		if remember {
+			app.mu.Lock()
+			app.state.CloseBehavior = nb
+			app.mu.Unlock()
+			app.saveState()
+		}
+		switch action {
+		case "quit":
+			go wailsQuit()
+		case "tray":
+			runtime.WindowHide(ctx)
+		}
+		return true // 拦住默认关闭，上面已按选择处理
+	default: // tray：放行，藏到托盘继续跑
+		return false
 	}
 }

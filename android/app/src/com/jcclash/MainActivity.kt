@@ -192,6 +192,12 @@ class MainActivity : Activity() {
     private var exitProbeCache = NodeExitProbe.Cache()
     /** v2.8.0：待测出口的节点（手动点了“测出口”但不是当前节点）。 */
     private var exitProbePending = HashSet<String>()
+    /**
+     * v2.9.0：节点池（各订阅节点汇池 + 名字→ID lock）。拼装分组不放
+     * 内存：MoreActivity 也会改它，MainActivity 生成配置时现读 prefs，
+     * 免得两边内存互相覆盖。
+     */
+    private var nodePool = NodePool.Pool()
     private val stableFailoverTracker = StableFailover.Tracker()
     private var lastSsidCheckMs = 0L
     private var lastNetFingerprint: String? = null
@@ -572,6 +578,9 @@ class MainActivity : Activity() {
         )
         exitProbePending = prefs.getStringSet("node_exit_pending", null)
             ?.toHashSet() ?: HashSet()
+        // v2.9.0：读节点池；旧探针缓存（键是节点名）按池改键成 ID。
+        nodePool = NodePool.Pool.fromJson(prefs.getString("node_pool_v1", null))
+        exitProbeCache.rekey(nodePool.allNameToIdMap())
         // 订阅到期 / 剩余流量提醒：启动时检查一次（各提醒一次）
         SubReminderNotifier.checkAll(this)
         // 按设置排自动更新闹钟；开了“启动时更新”且到点了就拉一次
@@ -920,6 +929,8 @@ class MainActivity : Activity() {
 
     private fun applyProxies(ps: List<Map<String, Any?>>) {
         proxies = ArrayList(ps)
+        // v2.9.0：节点池刷新（认改名、记消失；收藏与测速记录修回新名）。
+        refreshNodePool(ps)
         val names = SubParser.names(ps)
         val sel = selectedNode
         if (sel == null || (sel != ConfigGen.AUTO_GROUP_NAME && !names.contains(sel))) {
@@ -980,9 +991,10 @@ class MainActivity : Activity() {
         // 收藏置顶 + 按延迟排序（FavoriteNodes.sort；sortByDelay 关时
         // 同组内保持原顺序；“自动选择”已在 visible 里，不参与）
         // v2.8.0：逐节点出口探针结果（缓存里的国家 · 运营商）刷到行上。
+        // v2.9.0：缓存的键是节点 ID，按名字取时先过池解析 ID。
         for (item in nodes) {
             if (item.isAuto) continue
-            val r = exitProbeCache.get(item.name)
+            val r = exitFor(item.name)
             item.exitText = if (r?.ok == true) r.displayText() else null
         }
         val fav = prefs.getStringSet("fav_nodes", null) ?: emptySet()
@@ -1971,7 +1983,7 @@ class MainActivity : Activity() {
         return DelayTester.testTcpDelay(sp.first, sp.second)
     }
 
-    /** 生成当前配置（v2.3.4 追加：网站规则 + 自建规则 + 链式代理 + 当前节点 DNS；v2.5.0 追加规则集订阅；v2.6.0 追加健康检查容差/lazy 与 IPv6 策略）。 */
+    /** 生成当前配置（v2.3.4 追加：网站规则 + 自建规则 + 链式代理 + 当前节点 DNS；v2.5.0 追加规则集订阅；v2.6.0 追加健康检查容差/lazy 与 IPv6 策略；v2.9.0 追加拼装分组）。 */
     private fun buildConfigWithAll(): String {
         return ConfigGen.buildConfigWithGroups(
             proxies, mode, ensureGeoData(), adBlock, perAppRules(),
@@ -1980,7 +1992,8 @@ class MainActivity : Activity() {
             loadRuleSetProviders(), loadRuleSetRules(),
             prefs.getInt("health_tolerance", 50),
             prefs.getBoolean("health_lazy", true),
-            prefs.getInt("ipv6_mode", 0)
+            prefs.getInt("ipv6_mode", 0),
+            loadComposedGroups()
         )
     }
 
@@ -2087,6 +2100,76 @@ class MainActivity : Activity() {
             .putString("node_exit_cache", exitProbeCache.toJson())
             .putStringSet("node_exit_pending", exitProbePending)
             .apply()
+    }
+
+    /**
+     * v2.9.0：按节点名取探针结果。缓存的键是节点 ID：先按池里的
+     * ID 查，找不到再按显示名扫（旧缓存改键前、或池里还没该节点时）。
+     */
+    private fun exitFor(name: String): NodeExitProbe.ProbeResult? {
+        val id = nodePool.idForName(currentSubKey(), name)
+        if (id != null) exitProbeCache.get(id)?.let { return it }
+        return exitProbeCache.getByName(name)
+    }
+
+    /** v2.9.0：存节点池（拼装分组由 MoreActivity 直接写 prefs，不在这里存）。 */
+    private fun saveNodePool() {
+        prefs.edit().putString("node_pool_v1", nodePool.toJson()).apply()
+    }
+
+    /** v2.9.0：当前订阅的池键（聚合开时为 "aggregate"，否则当前订阅 URL；没有订阅为 "local"）。 */
+    private fun currentSubKey(): String {
+        if (SubStore.isAggregate(prefs)) return "aggregate"
+        val subs = SubStore.list(prefs)
+        val cur = SubStore.currentIndex(prefs)
+        val url = subs.getOrNull(cur)?.url ?: ""
+        return if (url.isEmpty()) NodePool.LOCAL_SUB_KEY else url
+    }
+
+    /**
+     * v2.9.0：节点列表每次更新后刷新节点池：新节点进池、改名认回来、
+     * 消失的记下来；收藏按改名修回新名，测速存档里的旧名也改成新名，
+     * 探针缓存按池改键成 ID。拼装分组成员若有消失的，下次生成配置时
+     * 自动丢掉（buildConfigWithAll 里过滤）。
+     */
+    private fun refreshNodePool(ps: List<Map<String, Any?>>) {
+        val subKey = currentSubKey()
+        val report = nodePool.refresh(subKey, ps, System.currentTimeMillis())
+        if (report.renamed.isNotEmpty()) {
+            val fav = prefs.getStringSet("fav_nodes", null)
+            if (fav != null && fav.isNotEmpty()) {
+                val fixed = HashSet<String>()
+                var changed = false
+                for (n in fav) {
+                    val nn = report.renamed[n]
+                    if (nn != null) {
+                        fixed.add(nn)
+                        changed = true
+                    } else fixed.add(n)
+                }
+                if (changed) prefs.edit().putStringSet("fav_nodes", fixed).apply()
+            }
+            DelayArchive.rename(filesDir, report.renamed)
+        }
+        exitProbeCache.rekey(nodePool.allNameToIdMap())
+        saveNodePool()
+    }
+
+    /**
+     * v2.9.0：拼装分组解析成配置里的 proxy-groups 条目（成员按池里
+     * 当前名字，丢掉已不在的）。分组现读 prefs（MoreActivity 也会改，
+     * 内存里那份可能旧了）。
+     */
+    private fun loadComposedGroups(): List<Map<String, Any?>> {
+        val allNames = SubParser.names(proxies)
+        val groups = NodePool.groupsFromJson(prefs.getString("composed_groups_v1", null))
+        val out = ArrayList<Map<String, Any?>>()
+        for (g in groups) {
+            val (names, _) = g.resolveMembers(nodePool, allNames)
+            if (names.isEmpty()) continue
+            out.add(g.toGroupMap(names))
+        }
+        return out
     }
 
     /** v2.7.5：上次守卫重起待健康检查（见 applyRulesChange）。 */
@@ -2641,9 +2724,10 @@ class MainActivity : Activity() {
     }
 
     /**
-     * v2.8.0：探当前节点的出口归属（经本机混合端口查 ip-api，
+     * v2.9.0：探当前节点的出口归属（经本机混合端口查 ip-api，
      * 见 NodeExitProbe），结果进缓存、节点列表里显示。
      * 只在代理在跑时探；1 小时内探过直接用缓存（手动触发也一样）。
+     * 缓存的键是节点 ID（改名后还认得出同一节点）。
      */
     private fun probeCurrentNodeExit(node: String, manual: Boolean) {
         if (!MiniVpnService.running) {
@@ -2652,18 +2736,21 @@ class MainActivity : Activity() {
         }
         if (node == ConfigGen.AUTO_GROUP_NAME) return
         val now = System.currentTimeMillis()
-        val last = exitProbeCache.get(node)?.probedAtMs ?: 0L
+        val last = exitFor(node)?.probedAtMs ?: 0L
         if (now - last < NodeExitProbe.CACHE_TTL_MS) {
             // 缓存期内：直接把缓存刷到列表上，不重复探。
             nodeItemByName[node]?.let {
-                val r = exitProbeCache.get(node)
+                val r = exitFor(node)
                 it.exitText = if (r?.ok == true) r.displayText() else null
             }
             refreshNodeList()
             return
         }
+        val proxy = proxies.firstOrNull { it["name"]?.toString() == node }
+        val nodeId = proxy?.let { NodePool.idFor(it) }
+            ?: nodePool.idForName(currentSubKey(), node) ?: node
         Thread {
-            val r = NodeExitProbe.probeCurrent(node, System.currentTimeMillis()) {
+            val r = NodeExitProbe.probeCurrent(nodeId, node, System.currentTimeMillis()) {
                 ExitInfo.fetchMulti("127.0.0.1", 7890, 8000)
             }
             exitProbeCache.put(r)
@@ -2690,7 +2777,7 @@ class MainActivity : Activity() {
             probeCurrentNodeExit(node, true)
             return
         }
-        val cached = exitProbeCache.get(node)
+        val cached = exitFor(node)
         if (cached != null &&
             System.currentTimeMillis() - cached.probedAtMs < NodeExitProbe.CACHE_TTL_MS
         ) {

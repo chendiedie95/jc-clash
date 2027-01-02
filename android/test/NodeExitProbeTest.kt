@@ -59,7 +59,7 @@ object NodeExitProbeTest {
     private fun testPickBatch() {
         val now = 20_000_000L
         val cache = NodeExitProbe.Cache()
-        cache.put(NodeExitProbe.ProbeResult("旧节点", "1.2.3.*", "美国", "AS1", true, now - 1000))
+        cache.put(NodeExitProbe.ProbeResult("n-old00000001", "旧节点", "1.2.3.*", "美国", "AS1", true, now - 1000))
         val cands = (1..15).map { "节点$it" } + listOf("旧节点")
         val favs = setOf("节点1", "节点2")
         val group = (3..15).map { "节点$it" }.toSet() + "旧节点"
@@ -82,18 +82,19 @@ object NodeExitProbeTest {
 
     private fun testProbeCurrent() {
         val now = 30_000_000L
-        val ok = NodeExitProbe.probeCurrent("节点A", now) {
+        val ok = NodeExitProbe.probeCurrent("n-aaa00000001", "节点A", now) {
             ExitInfo.Result("1.2.3.*", "美国", "AS55990 Hostinger", true)
         }
         check(ok.ok && ok.country == "美国", "实测：当前节点探到国家")
         check(ok.org == "AS55990 Hostinger", "实测：当前节点探到运营商")
         check(ok.maskedIp == "1.2.3.*", "实测：只存掩码 IP")
+        check(ok.id == "n-aaa00000001", "实测：结果带节点 ID（v2.9.0 缓存的键）")
         check(ok.displayText() == "美国 · AS55990 Hostinger", "实测：显示文案是国家 · 运营商")
-        val fail = NodeExitProbe.probeCurrent("节点B", now) {
+        val fail = NodeExitProbe.probeCurrent("n-bbb00000002", "节点B", now) {
             ExitInfo.Result("", "", "", false)
         }
         check(!fail.ok && fail.displayText() == "未测", "实测：探不到显示未测")
-        val throws = NodeExitProbe.probeCurrent("节点C", now) {
+        val throws = NodeExitProbe.probeCurrent("n-ccc00000003", "节点C", now) {
             throw RuntimeException("网络炸了")
         }
         check(!throws.ok, "实测：查询抛异常也不崩，返回不通")
@@ -101,13 +102,21 @@ object NodeExitProbeTest {
 
     private fun testCacheJson() {
         val c = NodeExitProbe.Cache()
-        c.put(NodeExitProbe.ProbeResult("节点A", "1.2.3.*", "美国", "AS1", true, 1000L))
-        c.put(NodeExitProbe.ProbeResult("节点B", "", "", "", false, 2000L))
+        c.put(NodeExitProbe.ProbeResult("n-aaa00000001", "节点A", "1.2.3.*", "美国", "AS1", true, 1000L))
+        c.put(NodeExitProbe.ProbeResult("n-bbb00000002", "节点B", "", "", "", false, 2000L))
         val json = c.toJson()
         val back = NodeExitProbe.Cache.fromJson(json)
         check(back.size() == 2, "缓存：JSON 往返条数对得上")
-        check(back.get("节点A")?.country == "美国", "缓存：JSON 往返字段对得上")
-        check(back.get("节点B")?.ok == false, "缓存：JSON 往返不通标记对得上")
+        check(back.get("n-aaa00000001")?.country == "美国", "缓存：JSON 往返按 ID 取字段对得上")
+        check(back.get("n-bbb00000002")?.ok == false, "缓存：JSON 往返不通标记对得上")
+        check(back.getByName("节点A")?.country == "美国", "缓存：按显示名也能找到")
+        // 旧缓存（键是名字）改键成 ID
+        val old = NodeExitProbe.Cache.fromJson(
+            "[{\"node\":\"节点A\",\"ip\":\"1.2.3.*\",\"country\":\"美国\",\"org\":\"AS1\",\"ok\":true,\"at\":1000}]"
+        )
+        old.rekey(mapOf("节点A" to "n-aaa00000001"))
+        check(old.get("n-aaa00000001")?.country == "美国", "缓存：旧缓存按名字改键成 ID")
+        check(old.get("节点A") == null, "缓存：改键后旧名字键没了")
         check(NodeExitProbe.Cache.fromJson("坏 json").size() == 0, "缓存：坏 JSON 返回空缓存不崩")
         check(NodeExitProbe.Cache.fromJson(null).size() == 0, "缓存：空 JSON 返回空缓存")
     }

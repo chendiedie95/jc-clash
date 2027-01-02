@@ -1025,7 +1025,52 @@
       <div class="page-head">设置</div>
   <div class="card" style="text-align:center">
     <button class="btn gray" id="quitBtn">退出程序</button>
-    <div class="muted" style="margin-top:8px">关掉浏览器窗口不会断网，程序和托盘会继续跑；要点“退出程序”才停。</div>
+    <div class="muted" style="margin-top:8px">关窗口行为可在下面设置（默认藏到托盘继续跑）。</div>
+  </div>
+  <div class="set-group">
+    <div class="set-title">🪟 关闭窗口</div>
+    <div class="card set-card">
+      <div class="kv"><span>关窗口后</span><select id="closeBehaviorSel">
+        <option value="tray">留在托盘继续跑</option>
+        <option value="quit">退出程序</option>
+        <option value="ask">每次问一次</option>
+      </select></div>
+      <div class="muted" style="margin-top:8px">默认留在托盘继续跑（和以前一样）；选“退出程序”后关窗口就停代理；选“每次问一次”关窗口时弹窗让你选，还能顺手记住。</div>
+    </div>
+  </div>
+  <div class="set-group">
+    <div class="set-title">📶 Wi-Fi 场景（Windows）</div>
+    <div class="card set-card">
+      <div class="kv"><span>按 Wi-Fi 自动切换</span><label class="switch"><input type="checkbox" id="wifiScenesChk"><span class="slider"></span></label></div>
+      <div class="kv"><span>当前 Wi-Fi</span><b id="wifiCurSsid">—</b></div>
+      <div class="muted" style="margin-top:6px">默认关闭。开启后连上配过的 Wi-Fi 就自动执行规则（只执行你填了的字段：模式 / 节点 / 开关）；没配的 Wi-Fi 不动作；你手动切过模式/节点/开关后 10 分钟内不自动动。Linux 上只存规则、不执行。</div>
+      <div id="wifiSceneList" style="margin-top:8px"><div class="empty">还没有规则</div></div>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+        <input type="text" id="wifiSceneName" placeholder="规则名，如 家里" style="width:110px">
+        <input type="text" id="wifiSceneSsid" placeholder="Wi-Fi 名（SSID）" style="width:140px">
+        <select id="wifiSceneMode"><option value="">模式不动</option><option value="direct">直连</option><option value="rule">规则</option><option value="global">全局</option></select>
+        <input type="text" id="wifiSceneNode" placeholder="节点名（可不填）" style="width:130px">
+        <select id="wifiScenePower"><option value="">开关不动</option><option value="on">开代理</option><option value="off">关代理</option></select>
+        <button class="btn small" id="wifiSceneAddBtn">加规则</button>
+      </div>
+      <div class="muted" id="wifiSceneErr" style="margin-top:6px"></div>
+    </div>
+  </div>
+  <div class="set-group">
+    <div class="set-title">🧺 节点池</div>
+    <div class="card set-card">
+      <div class="muted">各订阅的节点都汇在这里；订阅刷新改了名也认得出同一节点，收藏和测速记录不丢。跨订阅挑节点可以拼一个自定义分组（select / url-test），生成配置时自动解析成当前名字。</div>
+      <div id="nodePoolList" style="margin-top:8px"><div class="empty">还没有节点（先拉一次订阅）</div></div>
+      <div style="margin-top:10px"><b>拼装分组</b></div>
+      <div id="composedGroupList" style="margin-top:6px"><div class="empty">还没有拼装分组</div></div>
+      <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+        <input type="text" id="composedName" placeholder="分组名，如 我的组合" style="width:150px">
+        <select id="composedType"><option value="select">手动选（select）</option><option value="url-test">自动选最快（url-test）</option></select>
+        <button class="btn small" id="composedAddBtn">新建分组</button>
+      </div>
+      <div class="muted" style="margin-top:6px">建分组前先在上面勾成员（可跨订阅）；最多 8 组、每组最多 64 个节点；名字不能撞内置组（节点选择 / 自动选择 / GLOBAL）。</div>
+      <div class="muted" id="nodePoolErr" style="margin-top:6px"></div>
+    </div>
   </div>
   <div class="set-group">
     <div class="set-title">🌙 深色模式</div>
@@ -1394,6 +1439,7 @@ const AUTO_GROUP = '自动选择';
 let running = false, current = '', mode = 'rule';
 let delays = {};
 let nodeExit = {};
+let nodePoolIds = {};
 let delayMethods = {};
 let delayReasons = {};
 let health = {};
@@ -1708,6 +1754,7 @@ async function refreshNodes() {
     if (!r.ok) { $('nodeList').innerHTML = '<div class="empty">' + (r.error||'') + '</div>'; return; }
     allNodes = r.proxies || [];
     nodeExit = r.node_exit || {};
+    nodePoolIds = r.node_pool_ids || {};
     nodeTypes = r.types || {};
     // 2b 步骤 ③：自研核适用性与核心选择（置灰不适用节点用；后端默认核心值映射成界面的 'default'）
     nodeEligible = r.eligible || {};
@@ -1880,8 +1927,9 @@ function buildNodeRow(n, current) {
 }
 
 // v2.8.0：逐节点出口探针小字（缓存里的国家 · 运营商）。
+// v2.9.0：缓存的键是节点 ID，先按名字→ID 映射查，找不到回落到名字（老数据）。
 function exitSub(n) {
-  const e = nodeExit[n];
+  const e = nodeExit[nodePoolIds[n] || n] || nodeExit[n];
   if (!e || !e.ok) return '';
   return '出口：' + (e.country || '') + (e.org ? ' · ' + e.org : '');
 }
@@ -1980,7 +2028,10 @@ async function loadSettings() {
     document.querySelectorAll('[data-pmode]').forEach(b => b.classList.toggle('sel', b.dataset.pmode === (s.proxy_mode || 'sysproxy')));
     refreshV235();
     settingsLoaded = true;
+    // v2.9.0：关闭窗口行为回填
+    $('closeBehaviorSel').value = s.close_behavior || 'tray';
     refreshProxyGroups(); refreshTimeNodes(); refreshWeekly(); refreshMonthly(); refreshDomainTraffic();
+    refreshWifiScenes(); refreshNodePool();
   } catch(e) {}
 }
 
@@ -3288,6 +3339,127 @@ $('pgAddBtn').onclick = async () => {
   if (!res.ok) { alert('新建失败：' + res.error); return; }
   $('pgName').value = ''; $('pgMembers').value = '';
   refreshProxyGroups(); refreshStatus();
+};
+
+// v2.9.0：关闭窗口行为（改了立刻保存）
+$('closeBehaviorSel').onchange = async () => {
+  const r = await api('/api/settings', {close_behavior: $('closeBehaviorSel').value});
+  if (!r.ok) { alert('保存失败：' + r.error); loadSettings(); }
+};
+
+// v2.9.0：Wi-Fi 场景（Windows 先行）
+async function refreshWifiScenes() {
+  try {
+    const r = await api('/api/wifi-scenes', null, 'GET');
+    if (!r.ok) return;
+    $('wifiScenesChk').checked = !!r.enabled;
+    $('wifiCurSsid').textContent = r.current_ssid || '未连 Wi-Fi';
+    const box = $('wifiSceneList');
+    box.innerHTML = '';
+    const scenes = r.scenes || [];
+    if (!scenes.length) { box.innerHTML = '<div class="empty">还没有规则</div>'; return; }
+    scenes.forEach(s => {
+      const row = document.createElement('div');
+      row.className = 'sub-row';
+      const left = document.createElement('span');
+      left.textContent = (s.name || s.ssid) + ' · ' + s.ssid +
+        (s.mode ? ' · ' + s.mode : '') + (s.node ? ' · ' + s.node : '') +
+        (s.power === 'on' ? ' · 开代理' : s.power === 'off' ? ' · 关代理' : '');
+      const del = document.createElement('button');
+      del.className = 'btn gray small'; del.textContent = '删除';
+      del.onclick = async () => {
+        if (!confirm('删除规则“' + (s.name || s.ssid) + '”？')) return;
+        const res = await api('/api/wifi-scenes', {action: 'delete', id: s.id});
+        if (!res.ok) alert('删除失败：' + res.error);
+        refreshWifiScenes();
+      };
+      row.appendChild(left); row.appendChild(del);
+      box.appendChild(row);
+    });
+  } catch(e) {}
+}
+$('wifiScenesChk').onchange = async () => {
+  const on = $('wifiScenesChk').checked;
+  const res = await api('/api/wifi-scenes', {action: on ? 'enable' : 'disable'});
+  if (!res.ok) { alert('保存失败：' + res.error); $('wifiScenesChk').checked = !on; }
+};
+$('wifiSceneAddBtn').onclick = async () => {
+  const scene = {
+    name: $('wifiSceneName').value.trim(),
+    ssid: $('wifiSceneSsid').value.trim(),
+    mode: $('wifiSceneMode').value,
+    node: $('wifiSceneNode').value.trim(),
+    power: $('wifiScenePower').value
+  };
+  if (!scene.ssid) { $('wifiSceneErr').textContent = '先填 Wi-Fi 名（SSID）'; return; }
+  if (!scene.name) scene.name = scene.ssid;
+  const res = await api('/api/wifi-scenes', {action: 'add', scene});
+  if (!res.ok) { $('wifiSceneErr').textContent = res.error || '添加失败'; return; }
+  $('wifiSceneErr').textContent = '';
+  $('wifiSceneName').value = ''; $('wifiSceneSsid').value = ''; $('wifiSceneNode').value = '';
+  refreshWifiScenes();
+};
+
+// v2.9.0：节点池 + 拼装分组
+let composedPicked = new Set(); // 拼装分组勾选的成员节点 ID
+async function refreshNodePool() {
+  try {
+    const r = await api('/api/node-pool', null, 'GET');
+    if (!r.ok) return;
+    const box = $('nodePoolList');
+    box.innerHTML = '';
+    const subs = r.subscriptions || {};
+    const keys = Object.keys(subs);
+    if (!keys.length) { box.innerHTML = '<div class="empty">还没有节点（先拉一次订阅）</div>'; }
+    keys.forEach(k => {
+      const group = document.createElement('div');
+      group.style.marginTop = '6px';
+      const title = document.createElement('div');
+      title.innerHTML = '<b>' + escHtml(subs[k].label || k) + '</b>（' + subs[k].nodes.length + ' 个）';
+      group.appendChild(title);
+      subs[k].nodes.forEach(n => {
+        const label = document.createElement('label');
+        label.style.display = 'block'; label.style.fontSize = '13px';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.checked = composedPicked.has(n.id);
+        cb.onchange = () => { if (cb.checked) composedPicked.add(n.id); else composedPicked.delete(n.id); };
+        label.appendChild(cb);
+        label.appendChild(document.createTextNode(' ' + n.name + (n.type ? ' · ' + n.type : '')));
+        group.appendChild(label);
+      });
+      box.appendChild(group);
+    });
+    const gbox = $('composedGroupList');
+    gbox.innerHTML = '';
+    const groups = r.groups || [];
+    if (!groups.length) { gbox.innerHTML = '<div class="empty">还没有拼装分组</div>'; }
+    groups.forEach(g => {
+      const row = document.createElement('div');
+      row.className = 'sub-row';
+      const left = document.createElement('span');
+      left.textContent = g.name + '（' + g.type + '）· ' + g.member_count + ' 个节点' +
+        (g.dropped > 0 ? '（' + g.dropped + ' 个已不在订阅里）' : '');
+      const del = document.createElement('button');
+      del.className = 'btn gray small'; del.textContent = '删除';
+      del.onclick = async () => {
+        if (!confirm('删除拼装分组“' + g.name + '”？')) return;
+        const res = await api('/api/node-pool', {action: 'delete-group', name: g.name});
+        if (!res.ok) alert('删除失败：' + res.error);
+        refreshNodePool(); refreshStatus();
+      };
+      row.appendChild(left); row.appendChild(del);
+      gbox.appendChild(row);
+    });
+  } catch(e) {}
+}
+$('composedAddBtn').onclick = async () => {
+  const name = $('composedName').value.trim();
+  if (!name) { $('nodePoolErr').textContent = '先填分组名'; return; }
+  const res = await api('/api/node-pool', {action: 'create-group', name, type: $('composedType').value, member_ids: [...composedPicked]});
+  if (!res.ok) { $('nodePoolErr').textContent = res.error || '新建失败'; return; }
+  $('nodePoolErr').textContent = '';
+  $('composedName').value = ''; composedPicked.clear();
+  refreshNodePool(); refreshStatus();
 };
 
 // F2 定时自动测速

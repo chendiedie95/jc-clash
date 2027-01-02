@@ -1048,6 +1048,8 @@ func (a *App) applyAggregated() (int, int, error) {
 			logger.Printf("聚合订阅失败 %s: %v", s.URL, err)
 			continue
 		}
+		// v2.9.0：聚合里的每条订阅也各自进节点池（按订阅 URL 分 lock）。
+		a.refreshNodePool(s.URL, proxies)
 		a.mu.Lock()
 		a.recordSubMetaLocked(s.URL, len(names), userInfo)
 		a.mu.Unlock()

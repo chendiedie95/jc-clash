@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.8.0"
+	appVersion      = "2.9.0"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -102,8 +102,20 @@ type AppState struct {
 	RuleSets  []RuleSetSub `json:"rule_sets"`
 	// v2.8.0：轻量配置管道（有序步骤，全局 + 单订阅两级；订阅刷新后保留）
 	PipelineSteps []PipelineStep `json:"pipeline_steps"`
-	// v2.8.0：逐节点出口探针缓存（节点名 → 国家/运营商，只存掩码 IP）
+	// v2.8.0：逐节点出口探针缓存（节点 ID → 国家/运营商，只存掩码 IP；v2.9.0 起键是节点 ID）
 	NodeExit map[string]NodeExitInfo `json:"node_exit"`
+	// v2.9.0：节点池（各订阅节点汇池 + 名字→ID lock）与拼装分组
+	NodePool       []NodePoolEntry `json:"node_pool"`
+	ComposedGroups []ComposedGroup `json:"composed_groups"`
+	// v2.9.0：Wi-Fi 场景（Windows 先行）：按 Wi-Fi 网络自动切换
+	// 配置/模式；默认关闭（WifiScenesEnabled=false），只执行用户
+	// 配过的规则。
+	WifiScenes        []WifiScene `json:"wifi_scenes"`
+	WifiScenesEnabled bool        `json:"wifi_scenes_enabled"`
+	// v2.9.0：关闭窗口行为（见 closebehavior.go）：
+	// "tray" 藏到托盘继续跑（默认=现状）、"quit" 关窗口即退出、
+	// "ask" 每次问一次。
+	CloseBehavior string `json:"close_behavior"`
 	KillSwitch      bool         `json:"kill_switch"`
 	// v2.1：流量提醒（配额默认 100GB、阈值默认 80%、默认开）
 	TrafficQuotaGB  int  `json:"traffic_quota_gb"`
@@ -293,6 +305,10 @@ type App struct {
 	// v2.3.1：断线自动切备（A1）
 	failCount      int
 	lastFailoverAt time.Time
+	// v2.9.0：Wi-Fi 场景手动冷却——用户手动切模式/节点/开关后
+	// 10 分钟内场景不自动动作（镜像安卓 SsidAuto 的冷却）。
+	manualActionAt time.Time
+	lastWifiSSID   string // 上次轮询到的 SSID（变化才匹配规则）
 	// v2.3.1：聚合更新里失败的订阅（B5 提醒用）
 	lastAggFailures []subFailErr
 	// v2.3.4：测速结果缓存（O8，刚测过的不重复测）
@@ -395,6 +411,11 @@ func main() {
 			return
 		}
 	}
+	// v2.9.0：本地 CLI（jcgo cli status/nodes/connections/doctor），
+	// 只读本机正在跑的实例，不启动 GUI。
+	if len(os.Args) > 1 && os.Args[1] == "cli" {
+		os.Exit(runCLI(os.Args[2:]))
+	}
 	// v2.3.4（O5 保活）：看门狗模式（--watchdog <父pid>）直接进看门狗流程，
 	// 不跑主程序
 	if runWatchdogMode(os.Args) {
@@ -477,6 +498,11 @@ func main() {
 	// 测试环境设 JCCLASH_NO_WATCHDOG=1 可关掉。
 	maybeStartWatchdog()
 	app.loadState()
+	// v2.9.0：旧探针缓存（键是节点名）按节点池改键成节点 ID（只迁一次，
+	// 之后每次订阅刷新时 refreshNodePool 里增量改键）。
+	app.mu.Lock()
+	app.rekeyNodeExitLocked(app.nodePoolLocked().allNameToID())
+	app.mu.Unlock()
 	// v2.7.5 系统代理崩溃恢复：上次非正常退出且系统代理还指着 JCGo 时，
 	// 先恢复成退出前的设置再继续启动（startupRestore 可能重新开代理）。
 	app.checkProxyRecoveryOnStartup(readSystemProxy, restoreSystemProxy)
@@ -492,6 +518,8 @@ func main() {
 	app.mixPort = freePort(mixPortPref)
 	app.ctlPort = freePort(ctlPortPref)
 	app.uiPort = freePort(uiPortPref)
+	// v2.9.0：把界面端口写文件，CLI（jcgo cli …）靠它找正在跑的实例。
+	writeUIPortFile(app.uiPort)
 
 	if err := extractCore(); err != nil {
 		app.lastErr = "解压核心失败: " + err.Error()
@@ -510,6 +538,7 @@ func main() {
 	syncAutostartState()
 	go app.autoUpdateLoop()
 	go app.watchdogLoop()
+	go app.wifiSceneLoop() // v2.9.0：Wi-Fi 场景轮询（默认关，没配规则不动作）
 	go app.core().connLoop() // 2b 步骤 ②：连接推送循环搬进 MihomoCore
 	go app.friendPollLoop()
 	go app.failoverLoop()
@@ -574,6 +603,8 @@ func main() {
 	mux.HandleFunc("/api/game-mode", apiGameMode)
 	// v2.3.4 新增接口
 	mux.HandleFunc("/api/proxy-groups", apiProxyGroups)
+	mux.HandleFunc("/api/node-pool", apiNodePool) // v2.9.0：节点池 + 拼装分组
+	mux.HandleFunc("/api/wifi-scenes", apiWifiScenes) // v2.9.0：Wi-Fi 场景
 	mux.HandleFunc("/api/latency-trend", apiLatencyTrend)
 	mux.HandleFunc("/api/geodata", apiGeodata)
 	mux.HandleFunc("/api/cloudsync", apiCloudSync)
@@ -1973,6 +2004,11 @@ func (a *App) writeCoreConfig(proxies []interface{}, names []string) error {
 		}
 		proxyGroups = append(proxyGroups, m)
 	}
+	// v2.9.0：节点池拼装分组（跨订阅拼的自定义组；成员已解析成
+	// 当前节点名，名字撞内置组或成员为空的组直接跳过）。
+	for _, m := range a.composedGroupMaps(names) {
+		proxyGroups = append(proxyGroups, m)
+	}
 	configPath := filepath.Join(a.coreWorkDir(), "config.yaml")
 	cfg := map[string]interface{}{
 		"mixed-port":          a.mixPort,
@@ -2087,6 +2123,9 @@ func (a *App) applyParsedSubscription(rawURL string, proxies []interface{}, name
 	if len(names) == 0 {
 		return fmt.Errorf("这个订阅里没有可用的节点")
 	}
+	// v2.9.0：先刷新节点池（新节点进池、改名认回来），拼装分组
+	// 生成配置时才能解析到这批节点。
+	a.refreshNodePool(rawURL, proxies)
 	if err := a.writeCoreConfig(proxies, names); err != nil {
 		return err
 	}
@@ -2645,6 +2684,8 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		"mcp_token_enabled":    app.state.MCPTokenEnabled,
 		// v2.8.0：apiStatus 已持 app.mu，调不拿锁的版本（调 nodeExitJSON 会自锁死）。
 		"node_exit":            app.nodeExitJSONLocked(),
+		// v2.9.0：节点名 → 节点 ID（界面按 ID 查探针缓存用）。
+		"node_pool_ids":        app.nodePoolLocked().allNameToID(),
 		"scene_preset":         app.state.ScenePreset,
 		"proxy_mode":           app.state.ProxyMode,
 		"chain_count":          len(app.state.Chains),
@@ -2707,7 +2748,8 @@ func apiProxies(w http.ResponseWriter, r *http.Request) {
 	// 2b 步骤 ③：节点列表带适用性（自研核模式下置灰不适用节点）与原因。
 	eligible, reasons := nodeEligibility(app.proxyMaps)
 	// v2.8.0：节点列表附带出口探针缓存（国家 · 运营商）。
-	writeJSON(w, map[string]interface{}{"ok": true, "proxies": app.orderProxies(all), "current": now, "types": proxyTypes(app.proxyMaps), "core_choice": normalizeCoreChoice(app.state.CoreChoice), "eligible": eligible, "ineligible_reason": reasons, "node_exit": app.nodeExitJSON()})
+	// v2.9.0：探针缓存的键是节点 ID，顺手带一份名字 → ID 映射给界面查。
+	writeJSON(w, map[string]interface{}{"ok": true, "proxies": app.orderProxies(all), "current": now, "types": proxyTypes(app.proxyMaps), "core_choice": normalizeCoreChoice(app.state.CoreChoice), "eligible": eligible, "ineligible_reason": reasons, "node_exit": app.nodeExitJSON(), "node_pool_ids": app.nodePoolLocked().allNameToID()})
 }
 
 func apiSelect(w http.ResponseWriter, r *http.Request) {
@@ -2718,6 +2760,7 @@ func apiSelect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "没有选中节点"})
 		return
 	}
+	app.noteManualAction() // v2.9.0：手动选节点，Wi-Fi 场景 10 分钟内不自动动
 	if err := app.selectNode(req.Name); err != nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
@@ -2733,6 +2776,7 @@ func apiPower(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "参数错误"})
 		return
 	}
+	app.noteManualAction() // v2.9.0：手动开关，Wi-Fi 场景 10 分钟内不自动动
 	app.mu.Lock()
 	wasRunning := app.running
 	app.mu.Unlock()
@@ -2779,6 +2823,7 @@ func apiMode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "模式只能是 rule、global 或 direct"})
 		return
 	}
+	app.noteManualAction() // v2.9.0：手动切模式，Wi-Fi 场景 10 分钟内不自动动
 	app.mu.Lock()
 	app.state.Mode = req.Mode
 	app.mu.Unlock()
@@ -2993,6 +3038,8 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 			"mesh_exit_node":          app.state.MeshExitNode,
 			"mesh_accept_routes":      app.state.MeshAcceptRoutes,
 			"mesh_advertise_exit_node": app.state.MeshAdvertiseExitNode,
+			// v2.9.0：关闭窗口行为（tray 藏托盘继续跑 / quit 关窗口即退出 / ask 每次问）
+			"close_behavior": normalizeCloseBehavior(app.state.CloseBehavior),
 		})
 		return
 	}
@@ -3045,6 +3092,8 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 		TrafficSwitchEnabled *bool `json:"traffic_switch_enabled"`
 		TrafficSwitchMB      *int  `json:"traffic_switch_mb"`
 		NodeDNSOnSwitch      *bool `json:"node_dns_on_switch"`
+		// v2.9.0：关闭窗口行为
+		CloseBehavior *string `json:"close_behavior"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "参数错误"})
@@ -3339,6 +3388,10 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.NodeDNSOnSwitch != nil {
 		app.state.NodeDNSOnSwitch = *req.NodeDNSOnSwitch
+	}
+	// v2.9.0：关闭窗口行为（tray 藏托盘继续跑 / quit 关窗口即退出 / ask 每次问）。
+	if req.CloseBehavior != nil {
+		app.state.CloseBehavior = normalizeCloseBehavior(*req.CloseBehavior)
 	}
 	// 2b 步骤 ③：核心选择（只记下来；当前节点不适用时只提示、不切换，
 	// 引擎仍是默认核心——自研核接入在第 5 步）。

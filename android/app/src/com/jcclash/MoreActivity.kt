@@ -163,6 +163,7 @@ class MoreActivity : Activity() {
         findViewById<View>(R.id.btn_v234_diag).setOnClickListener { shareDiagBundle() }
         findViewById<View>(R.id.btn_v234_dns).setOnClickListener { showCustomDnsDialog() }
         findViewById<View>(R.id.btn_v234_groups).setOnClickListener { showProxyGroupsDialog() }
+        findViewById<View>(R.id.btn_v290_nodepool).setOnClickListener { showNodePoolDialog() }
         findViewById<View>(R.id.btn_v234_speedtest).setOnClickListener { showAutoSpeedTestDialog() }
         findViewById<View>(R.id.btn_v234_skin).setOnClickListener { showSkinDialog() }
         findViewById<View>(R.id.btn_v234_glass).setOnClickListener { showLiquidGlassDialog() }
@@ -1044,6 +1045,144 @@ class MoreActivity : Activity() {
                 all.add(def)
                 prefs.edit().putString("custom_groups", ProxyGroups.toStored(all)).apply()
                 toast("策略组已保存，下次开启代理时生效")
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /**
+     * v2.9.0：节点池 + 拼装配置。池里是各订阅汇进来的节点（按订阅分
+     * 组列出来，带类型与服务器）；点“新建拼装分组”跨订阅挑节点拼
+     * 一个自定义组（手动选 / 自动选最快），下次开启代理时生效；
+     * 已有的拼装分组可以删。订阅刷新后分组靠节点 ID 认节点，改名
+     * 不丢、删掉的成员自动跳过。
+     */
+    private fun showNodePoolDialog() {
+        val pool = NodePool.Pool.fromJson(prefs.getString("node_pool_v1", null))
+        val groups = NodePool.groupsFromJson(prefs.getString("composed_groups_v1", null))
+        val allNames = SubParser.names(SubStore.loadProxies(prefs, filesDir))
+        val sb = StringBuilder()
+        sb.append("节点池：共 ").append(pool.size()).append(" 个节点\n")
+        val bySub = LinkedHashMap<String, ArrayList<NodePool.Entry>>()
+        for (e in pool.all()) {
+            val list = bySub.getOrPut(e.subKey) { ArrayList() }
+            list.add(e)
+        }
+        for ((sub, list) in bySub) {
+            val subName = if (sub == NodePool.LOCAL_SUB_KEY) "本地/扫码"
+            else if (sub == "aggregate") "聚合订阅"
+            else SubStore.list(prefs).firstOrNull { it.url == sub }?.name ?: sub
+            sb.append("\n【").append(subName).append("】").append(list.size).append(" 个\n")
+            for (e in list) sb.append("  ").append(e.name).append("（").append(e.type).append("）\n")
+        }
+        if (groups.isEmpty()) {
+            sb.append("\n还没有拼装分组\n")
+        } else {
+            sb.append("\n拼装分组：\n")
+            for (g in groups) {
+                val (names, dropped) = g.resolveMembers(pool, allNames)
+                sb.append("  ").append(g.name).append("（")
+                    .append(if (g.type == "url-test") "自动选最快" else "手动选")
+                    .append("）：").append(names.joinToString("、"))
+                if (dropped > 0) sb.append("（").append(dropped).append(" 个成员已不在订阅里）")
+                sb.append("\n")
+            }
+        }
+        sb.append("\n点“新建分组”跨订阅挑节点拼一个自定义组，下次开启代理时生效。")
+        val builder = AlertDialog.Builder(this)
+            .setTitle("节点池")
+            .setMessage(sb.toString().trim())
+            .setPositiveButton("新建分组") { _, _ -> showAddComposedGroupDialog(pool) }
+            .setNegativeButton("知道了", null)
+        if (groups.isNotEmpty()) {
+            builder.setNeutralButton("删分组") { _, _ -> showDeleteComposedGroupDialog(groups) }
+        }
+        SkinApplier.showGlassDialog(this, prefs, builder)
+    }
+
+    private fun showAddComposedGroupDialog(pool: NodePool.Pool) {
+        val entries = pool.all()
+        if (entries.isEmpty()) {
+            toast("节点池还是空的，先导入订阅")
+            return
+        }
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(48, 24, 48, 24)
+        val etName = EditText(this)
+        etName.hint = "分组名字，如 港日快组"
+        layout.addView(etName)
+        val types = arrayOf("手动选", "自动选最快")
+        var typeIdx = 0
+        val tvType = TextView(this)
+        tvType.text = "类型：手动选（点这里换）"
+        tvType.setPadding(0, 24, 0, 24)
+        tvType.setOnClickListener {
+            typeIdx = (typeIdx + 1) % types.size
+            tvType.text = "类型：" + types[typeIdx] + "（点这里换）"
+        }
+        layout.addView(tvType)
+        val labels = entries.map { it.name + "（" + it.type + "）" }.toTypedArray()
+        val picked = BooleanArray(entries.size)
+        val tvMembers = TextView(this)
+        tvMembers.text = "成员：点这里选节点（已选 0 个）"
+        tvMembers.setPadding(0, 24, 0, 24)
+        tvMembers.setOnClickListener {
+            SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+                .setTitle("选节点（跨订阅）")
+                .setMultiChoiceItems(labels, picked) { _, which, isChecked ->
+                    picked[which] = isChecked
+                    var c = 0
+                    for (b in picked) if (b) c++
+                    tvMembers.text = "成员：点这里选节点（已选 " + c + " 个）"
+                }
+                .setPositiveButton("确定", null)
+                )
+        }
+        layout.addView(tvMembers)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("新建拼装分组")
+            .setView(layout)
+            .setPositiveButton("保存") { _, _ ->
+                val memberIds = ArrayList<String>()
+                for (i in entries.indices) if (picked[i]) memberIds.add(entries[i].id)
+                val type = if (typeIdx == 1) "url-test" else "select"
+                val g = NodePool.ComposedGroup(etName.text.toString().trim(), type, memberIds)
+                val allNames = SubParser.names(SubStore.loadProxies(prefs, filesDir))
+                val errs = NodePool.validateGroup(g, pool, allNames)
+                if (errs.isNotEmpty()) {
+                    toast(errs[0])
+                    return@setPositiveButton
+                }
+                val old = NodePool.groupsFromJson(prefs.getString("composed_groups_v1", null))
+                if (old.any { it.name == g.name }) {
+                    toast("已有同名拼装分组，换个名字")
+                    return@setPositiveButton
+                }
+                if (old.size >= NodePool.MAX_GROUPS) {
+                    toast("拼装分组最多 " + NodePool.MAX_GROUPS + " 个")
+                    return@setPositiveButton
+                }
+                val all = ArrayList(old)
+                all.add(g)
+                prefs.edit().putString("composed_groups_v1", NodePool.groupsToJson(all)).apply()
+                toast("拼装分组已保存，下次开启代理时生效")
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    private fun showDeleteComposedGroupDialog(groups: List<NodePool.ComposedGroup>) {
+        val names = groups.map { it.name }.toTypedArray()
+        val picked = BooleanArray(names.size)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("删拼装分组")
+            .setMultiChoiceItems(names, picked) { _, which, isChecked -> picked[which] = isChecked }
+            .setPositiveButton("删除") { _, _ ->
+                val keep = ArrayList<NodePool.ComposedGroup>()
+                for (i in groups.indices) if (!picked[i]) keep.add(groups[i])
+                prefs.edit().putString("composed_groups_v1", NodePool.groupsToJson(keep)).apply()
+                toast("已删除，下次开启代理时生效")
             }
             .setNegativeButton("取消", null)
             )

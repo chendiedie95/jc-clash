@@ -27,6 +27,12 @@ class NodeExitProbe private constructor() {
 
     /** 一次探针结果（只存掩码后的 IP，不存完整出口 IP）。 */
     class ProbeResult(
+        /**
+         * v2.9.0：探针结果的键改成节点 ID（NodePool 的 "n-…"），
+         * 不再是节点名——订阅刷新改了名，探针记录还认得出同一节点。
+         * node 只当显示名。
+         */
+        @JvmField val id: String,
         @JvmField val node: String,
         @JvmField val maskedIp: String,
         @JvmField val country: String,
@@ -43,17 +49,24 @@ class NodeExitProbe private constructor() {
         }
     }
 
-    /** 按节点缓存的探针结果（prefs 存一份 JSON）。 */
+    /** 按节点 ID 缓存的探针结果（prefs 存一份 JSON）。 */
     class Cache {
         private val map = LinkedHashMap<String, ProbeResult>()
 
         @Synchronized
         fun put(r: ProbeResult) {
-            map[r.node] = r
+            map[r.id] = r
         }
 
         @Synchronized
-        fun get(node: String): ProbeResult? = map[node]
+        fun get(id: String): ProbeResult? = map[id]
+
+        /** 按显示名找（界面按名字查时用，先走 ID、找不到再按名扫）。 */
+        @Synchronized
+        fun getByName(node: String): ProbeResult? {
+            for (r in map.values) if (r.node == node) return r
+            return null
+        }
 
         @Synchronized
         fun all(): Map<String, ProbeResult> = LinkedHashMap(map)
@@ -61,13 +74,34 @@ class NodeExitProbe private constructor() {
         @Synchronized
         fun size(): Int = map.size
 
+        /**
+         * v2.9.0：旧缓存（键是节点名）改键成节点 ID。
+         * nameToId 是节点池的旧名 → ID；键已是 ID 的不动，
+         * 名字找不到 ID 的保留原键（下次探到再归位）。
+         */
+        @Synchronized
+        fun rekey(nameToId: Map<String, String>) {
+            val moved = LinkedHashMap<String, ProbeResult>()
+            for ((k, r) in map) {
+                val id = nameToId[k]
+                if (id != null && id != k) {
+                    moved[id] = ProbeResult(id, r.node, r.maskedIp, r.country, r.org, r.ok, r.probedAtMs)
+                } else {
+                    moved[k] = r
+                }
+            }
+            map.clear()
+            map.putAll(moved)
+        }
+
         @Synchronized
         fun toJson(): String {
             val sb = StringBuilder("[")
             var i = 0
             for ((_, r) in map) {
                 if (i++ > 0) sb.append(",")
-                sb.append("{\"node\":").append(ConfigGen.jsonQuote(r.node))
+                sb.append("{\"id\":").append(ConfigGen.jsonQuote(r.id))
+                    .append(",\"node\":").append(ConfigGen.jsonQuote(r.node))
                     .append(",\"ip\":").append(ConfigGen.jsonQuote(r.maskedIp))
                     .append(",\"country\":").append(ConfigGen.jsonQuote(r.country))
                     .append(",\"org\":").append(ConfigGen.jsonQuote(r.org))
@@ -86,13 +120,16 @@ class NodeExitProbe private constructor() {
                     val root = MiniJson.asList(MiniJson.parse(json)) ?: return c
                     for (item in root) {
                         val m = MiniJson.asMap(item) ?: continue
+                        // v2.9.0：新缓存带 id；旧缓存只有 node（名字），
+                        // 先拿名字当键，调用方 rekey() 时再改成 ID。
+                        val id = MiniJson.str(m, "id")
                         val node = MiniJson.str(m, "node") ?: continue
                         val ip = MiniJson.str(m, "ip") ?: ""
                         val country = MiniJson.str(m, "country") ?: ""
                         val org = MiniJson.str(m, "org") ?: ""
                         val ok = MiniJson.boolVal(m, "ok") ?: false
                         val at = (MiniJson.intVal(m, "at") ?: 0).toLong()
-                        c.put(ProbeResult(node, ip, country, org, ok, at))
+                        c.put(ProbeResult(id ?: node, node, ip, country, org, ok, at))
                     }
                 } catch (ignored: Exception) {
                 }
@@ -142,7 +179,8 @@ class NodeExitProbe private constructor() {
             val out = ArrayList<String>()
             val lastProbe = HashMap<String, Long>()
             if (cache != null) {
-                for ((n, r) in cache.all()) lastProbe[n] = r.probedAtMs
+                // v2.9.0：缓存的键是节点 ID，候选是名字，按显示名取上次探针时间。
+                for ((_, r) in cache.all()) lastProbe[r.node] = r.probedAtMs
             }
             // 手动触发的先排（不受收藏/分组限制，只受缓存限制）。
             val ordered = ArrayList<String>()
@@ -167,9 +205,11 @@ class NodeExitProbe private constructor() {
         /**
          * 探当前节点：fetch 是调用方注入的出口查询（经混合端口查 ip-api，
          * 见 ExitInfo.fetchMulti）；失败返回 ok=false 的结果，不抛异常。
+         * id 是节点池的节点 ID（缓存的键），node 是显示名。
          */
         @JvmStatic
         fun probeCurrent(
+            id: String,
             node: String,
             nowMs: Long,
             fetch: () -> ExitInfo.Result
@@ -177,12 +217,12 @@ class NodeExitProbe private constructor() {
             return try {
                 val r = fetch()
                 if (r.ok) {
-                    ProbeResult(node, r.maskedIp, r.country, r.org, true, nowMs)
+                    ProbeResult(id, node, r.maskedIp, r.country, r.org, true, nowMs)
                 } else {
-                    ProbeResult(node, "", "", "", false, nowMs)
+                    ProbeResult(id, node, "", "", "", false, nowMs)
                 }
             } catch (e: Exception) {
-                ProbeResult(node, "", "", "", false, nowMs)
+                ProbeResult(id, node, "", "", "", false, nowMs)
             }
         }
     }

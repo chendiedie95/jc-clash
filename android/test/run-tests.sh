@@ -92,6 +92,7 @@ PURE_BASES="
   app/src/com/jcclash/SubRewrite
   app/src/com/jcclash/ConfigPipeline
   app/src/com/jcclash/NodeExitProbe
+  app/src/com/jcclash/NodePool
   app/src/com/jcclash/ProtocolFailover
   app/src/com/jcclash/MemStats
   app/src/com/jcclash/LanguageKit
@@ -169,6 +170,7 @@ PURE_BASES="
   test/Mcp280Test
   test/Failover280Test
   test/NodeExitProbeTest
+  test/NodePoolTest
   test/ConfigPipelineTest
   test/GenTestConfig
 "
@@ -317,6 +319,9 @@ java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.Failover280Test
 echo "== run NodeExitProbeTest =="
 # v2.8.0：逐节点出口探针（节流/缓存/当前节点实测）。
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.NodeExitProbeTest
+echo "== run NodePoolTest =="
+# v2.9.0：节点池 + 拼装配置（指纹/ID/刷新保留/改名修回/拼装分组）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.NodePoolTest
 echo "== run ConfigPipelineTest =="
 # v2.8.0：轻量配置管道（规则前后插/raw-yaml 合并/开关/顺序）。
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.ConfigPipelineTest

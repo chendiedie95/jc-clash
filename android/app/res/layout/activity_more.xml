@@ -1486,6 +1486,16 @@
                 android:background="@drawable/btn_secondary"
                 android:text="@string/action_view_connections"
                 android:textColor="@color/ink" />
+
+            <!-- v3.0：抓包（MitM）入口 -->
+            <Button
+                android:id="@+id/btn_mitm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/btn_secondary"
+                android:text="@string/action_view_mitm"
+                android:textColor="@color/ink" />
         </LinearLayout>
 
         <LinearLayout

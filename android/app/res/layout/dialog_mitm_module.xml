@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MitM 模块导入对话框：模块名 + 模块文本（粘贴 Surge/QuanX/Stash 模块内容）。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <EditText
+        android:id="@+id/et_dialog_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="模块名"
+        android:inputType="text"
+        android:singleLine="true" />
+
+    <EditText
+        android:id="@+id/et_dialog_content"
+        android:layout_width="match_parent"
+        android:layout_height="200dp"
+        android:layout_marginTop="8dp"
+        android:gravity="top|start"
+        android:hint="粘贴模块文本（[MITM] / [URL Rewrite] 等段落）"
+        android:inputType="textMultiLine"
+        android:scrollbars="vertical" />
+
+</LinearLayout>

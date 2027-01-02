@@ -122,6 +122,62 @@ class MitmEngine(val manager: MitmManager) {
         }
     }
 
+    /**
+     * 只做规则匹配、不改动任何内容：返回命中 req 的规则标签
+     * （v3.0 “只看不改”：Flows 页用它标出命中规则的请求，真正的改写与
+     * 断点不在本版做）。语义与 processRequest/processResponse 的匹配
+     * 顺序一致：URL 重写与 map-local 只取首条命中，Header/Body 全部列出。
+     * respContentType 为空时不匹配 Body 规则（不知道响应类型）。
+     */
+    fun matchRules(req: MitmHttpRequest, respContentType: String = ""): List<String> {
+        val out = mutableListOf<String>()
+        val mods = manager.enabledModules()
+
+        // 1. URL 重写：首条命中即停。
+        outerUrl@ for (mod in mods) {
+            for (r in mod.urlRewrites) {
+                if (!r.pattern.matcher(req.url).find()) continue
+                out.add("${mod.name} · URL重写 ${r.rawPattern} → ${r.kind}")
+                break@outerUrl
+            }
+        }
+        // 2. 请求头重写：全部列出。
+        for (mod in mods) {
+            for (hr in mod.headerRewrites) {
+                if (hr.direction != "http-request") continue
+                if (!hr.pattern.matcher(req.url).find()) continue
+                out.add("${mod.name} · 请求头重写 ${hr.rawPattern} (${hr.op})")
+            }
+        }
+        // 3. map-local：首条命中即停。
+        outerMap@ for (mod in mods) {
+            for (ml in mod.mapLocals) {
+                if (!ml.pattern.matcher(req.url).find()) continue
+                out.add("${mod.name} · 本地映射 ${ml.rawPattern}")
+                break@outerMap
+            }
+        }
+        // 4. 响应头重写：全部列出。
+        for (mod in mods) {
+            for (hr in mod.headerRewrites) {
+                if (hr.direction != "http-response") continue
+                if (!hr.pattern.matcher(req.url).find()) continue
+                out.add("${mod.name} · 响应头重写 ${hr.rawPattern} (${hr.op})")
+            }
+        }
+        // 5. Body 重写：只在文本类响应上匹配。
+        if (respContentType.isNotEmpty() && isTextContent(respContentType)) {
+            for (mod in mods) {
+                for (br in mod.bodyRewrites) {
+                    if (br.direction != "http-response") continue
+                    if (!br.pattern.matcher(req.url).find()) continue
+                    out.add("${mod.name} · Body重写 ${br.rawPattern} (${br.op})")
+                }
+            }
+        }
+        return out
+    }
+
     /** 对请求应用 URL 重写、请求头重写、map-local。 */
     fun processRequest(req: MitmHttpRequest): MitmRequestOutcome {
         val hdr = copyHeaders(req.headers)

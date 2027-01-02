@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.9.0"
+	appVersion      = "3.0"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -82,14 +82,14 @@ type CustomRule struct {
 }
 
 type AppState struct {
-	SubscriptionURL string       `json:"subscription_url"`
-	SelectedNode    string       `json:"selected_node"`
-	PrevProxyOn     bool         `json:"prev_proxy_on"`
-	PrevProxyServer string       `json:"prev_proxy_server"`
-	PrevProxySaved  bool         `json:"prev_proxy_saved"`
-	Mode            string       `json:"mode"`
+	SubscriptionURL string `json:"subscription_url"`
+	SelectedNode    string `json:"selected_node"`
+	PrevProxyOn     bool   `json:"prev_proxy_on"`
+	PrevProxyServer string `json:"prev_proxy_server"`
+	PrevProxySaved  bool   `json:"prev_proxy_saved"`
+	Mode            string `json:"mode"`
 	// 2b 步骤 ③：核心选择（mihomo 默认核心 / jc-core 自研核，仅 VLESS+Reality；空=mihomo）
-	CoreChoice string `json:"core_choice"`
+	CoreChoice      string       `json:"core_choice"`
 	AutoUpdateHours int          `json:"auto_update_hours"`
 	UpdateOnStart   bool         `json:"update_on_start"`
 	LastUpdatedAt   int64        `json:"last_updated_at"`
@@ -98,7 +98,7 @@ type AppState struct {
 	Aggregated      bool         `json:"aggregated"`
 	CustomRules     []CustomRule `json:"custom_rules"` // 旧版自定义分流（加载时迁移成 RuleItems，见 migrateLegacyRulesLocked）
 	// v2.3.8：结构化规则（小火箭式）与规则集订阅
-	RuleItems []RuleItem  `json:"rule_items"`
+	RuleItems []RuleItem   `json:"rule_items"`
 	RuleSets  []RuleSetSub `json:"rule_sets"`
 	// v2.8.0：轻量配置管道（有序步骤，全局 + 单订阅两级；订阅刷新后保留）
 	PipelineSteps []PipelineStep `json:"pipeline_steps"`
@@ -116,7 +116,7 @@ type AppState struct {
 	// "tray" 藏到托盘继续跑（默认=现状）、"quit" 关窗口即退出、
 	// "ask" 每次问一次。
 	CloseBehavior string `json:"close_behavior"`
-	KillSwitch      bool         `json:"kill_switch"`
+	KillSwitch    bool   `json:"kill_switch"`
 	// v2.1：流量提醒（配额默认 100GB、阈值默认 80%、默认开）
 	TrafficQuotaGB  int  `json:"traffic_quota_gb"`
 	TrafficAlertPct int  `json:"traffic_alert_pct"`
@@ -215,11 +215,11 @@ type AppState struct {
 	LatencyAlertMs      int  `json:"latency_alert_ms"`
 	// v2.3.4：换肤（B1，空=清新蓝）、图标变体（B2，空=默认蓝）、字号（B8，空=中）、
 	// 开关动画（B6，空=光晕）、液态玻璃（L1，默认关=轻量）
-	Skin         string `json:"skin"`
-	IconVariant  string `json:"icon_variant"`
-	FontSize     string `json:"font_size"`
-	SwitchAnim   string `json:"switch_anim"`
-	LiquidGlass  bool   `json:"liquid_glass"`
+	Skin        string `json:"skin"`
+	IconVariant string `json:"icon_variant"`
+	FontSize    string `json:"font_size"`
+	SwitchAnim  string `json:"switch_anim"`
+	LiquidGlass bool   `json:"liquid_glass"`
 	// v2.3.4：深色模式跟日出日落（B7）；经纬度默认武汉，可改
 	DarkAutoSun bool    `json:"dark_auto_sun"`
 	Latitude    float64 `json:"latitude"`
@@ -227,32 +227,32 @@ type AppState struct {
 	// v2.3.4：首次启动引导（O10）做没做完
 	Onboarded bool `json:"onboarded"`
 	// v2.3.5 追加 32 项：
-	MCPEnabled           bool              `json:"mcp_enabled"`             // A① MCP 默认关闭、只限本机
+	MCPEnabled bool `json:"mcp_enabled"` // A① MCP 默认关闭、只限本机
 	// v2.8.0：MCP 静态 token 鉴权（默认关闭；开了要 Bearer 头或 ?token= 对上）
-	MCPTokenEnabled      bool              `json:"mcp_token_enabled"`
-	MCPToken             string            `json:"mcp_token"`
-	SiteNodeRules        []SiteNodeRule    `json:"site_node_rules"`         // A② 按网站选节点
-	SpeedSwitch          bool              `json:"speed_switch"`            // A② 按真实传输速度切
-	NodeNotes            map[string]string `json:"node_notes"`              // B⑫ 节点备注
-	FailoverOrder        []string          `json:"failover_order"`          // B⑫ 故障转移拖拽优先级
-	TrafficSwitchEnabled bool              `json:"traffic_switch_enabled"`  // A⑦ 按流量阈值自动切节点
-	TrafficSwitchMB      int               `json:"traffic_switch_mb"`
-	NodeDNS              map[string][]string `json:"node_dns"`              // A⑧ 每节点专属 DNS
-	NodeDNSOnSwitch      bool              `json:"node_dns_on_switch"`      // A⑧ 切节点时应用专属 DNS（会重启核心）
-	ScenePreset          string            `json:"scene_preset"`            // B④ 场景预设
-	Chains               []ProxyChain      `json:"chains"`                  // B⑤ 链式代理
-	WebRTCBlock          bool              `json:"webrtc_block"`            // B⑥ WebRTC 防泄漏
-	TZAlign              bool              `json:"tz_align"`                // B⑥ 时区/语言对齐出口
-	NetWatchEnabled      bool              `json:"netwatch_enabled"`        // B⑩ 网络变化检测
-	SSIDAuto             map[string]bool   `json:"ssid_auto"`               // B⑩ SSID → 开/关
-	GameWatchEnabled     bool              `json:"game_watch_enabled"`      // B⑭ 游戏启动提示
-	GameList             []string          `json:"game_list"`
-	BentoLayout          []BentoCard       `json:"bento_layout"`            // C⑦ Bento 布局
-	GeoSource            string            `json:"geo_source"`              // D① meta/loyalsoldier
-	GeoLite              bool              `json:"geo_lite"`                // D① lite 版
-	LANSyncEnabled       bool              `json:"lan_sync_enabled"`        // D② 局域网同步
-	LANSyncCode          string            `json:"lan_sync_code"`
-	ProxyMode            string            `json:"proxy_mode"`              // C④ sysproxy/tun
+	MCPTokenEnabled      bool                `json:"mcp_token_enabled"`
+	MCPToken             string              `json:"mcp_token"`
+	SiteNodeRules        []SiteNodeRule      `json:"site_node_rules"`        // A② 按网站选节点
+	SpeedSwitch          bool                `json:"speed_switch"`           // A② 按真实传输速度切
+	NodeNotes            map[string]string   `json:"node_notes"`             // B⑫ 节点备注
+	FailoverOrder        []string            `json:"failover_order"`         // B⑫ 故障转移拖拽优先级
+	TrafficSwitchEnabled bool                `json:"traffic_switch_enabled"` // A⑦ 按流量阈值自动切节点
+	TrafficSwitchMB      int                 `json:"traffic_switch_mb"`
+	NodeDNS              map[string][]string `json:"node_dns"`           // A⑧ 每节点专属 DNS
+	NodeDNSOnSwitch      bool                `json:"node_dns_on_switch"` // A⑧ 切节点时应用专属 DNS（会重启核心）
+	ScenePreset          string              `json:"scene_preset"`       // B④ 场景预设
+	Chains               []ProxyChain        `json:"chains"`             // B⑤ 链式代理
+	WebRTCBlock          bool                `json:"webrtc_block"`       // B⑥ WebRTC 防泄漏
+	TZAlign              bool                `json:"tz_align"`           // B⑥ 时区/语言对齐出口
+	NetWatchEnabled      bool                `json:"netwatch_enabled"`   // B⑩ 网络变化检测
+	SSIDAuto             map[string]bool     `json:"ssid_auto"`          // B⑩ SSID → 开/关
+	GameWatchEnabled     bool                `json:"game_watch_enabled"` // B⑭ 游戏启动提示
+	GameList             []string            `json:"game_list"`
+	BentoLayout          []BentoCard         `json:"bento_layout"`     // C⑦ Bento 布局
+	GeoSource            string              `json:"geo_source"`       // D① meta/loyalsoldier
+	GeoLite              bool                `json:"geo_lite"`         // D① lite 版
+	LANSyncEnabled       bool                `json:"lan_sync_enabled"` // D② 局域网同步
+	LANSyncCode          string              `json:"lan_sync_code"`
+	ProxyMode            string              `json:"proxy_mode"` // C④ sysproxy/tun
 }
 
 type App struct {
@@ -356,14 +356,14 @@ type App struct {
 	gamePrompt     string
 	lanSyncRunning bool
 	// v2.3.7 追加：
-	configWarnings   []string    // 订阅 YAML 里被核心忽略的顶层键说明（诊断用）
-	delayQueue       *delayQueue // 测速任务队列
-	memWatchLevel    string      // 内存看门狗当前级别 ok/warn/action
-	memWatchUI       int64
-	memWatchCore     int64
+	configWarnings     []string    // 订阅 YAML 里被核心忽略的顶层键说明（诊断用）
+	delayQueue         *delayQueue // 测速任务队列
+	memWatchLevel      string      // 内存看门狗当前级别 ok/warn/action
+	memWatchUI         int64
+	memWatchCore       int64
 	memWatchNotifiedAt time.Time
-	geoFullMu        sync.Mutex // 完整版地理库后台下载的防重入锁
-	geoFullRunning   bool
+	geoFullMu          sync.Mutex // 完整版地理库后台下载的防重入锁
+	geoFullRunning     bool
 	// v2.3.7 第 9 项 MITM（见 v237mitm.go）：
 	mitmMgr            *mitm.Manager
 	mitmProxy          *mitm.Proxy
@@ -371,6 +371,11 @@ type App struct {
 	mitmErr            string
 	mitmProxySet       bool              // 系统代理当前指在 MITM 代理上
 	mitmModuleContents map[string]string // 模块名 → 原文（Module 不存原文，持久化用）
+	// v3.0：局域网 CA 证书分享服务（只供扫码装 CA 用；只 serve 公开的
+	// ca-cert.pem 一个文件，不 serve 私钥、不 serve 其他任何路径）。
+	mitmCaShareSrv  *http.Server
+	mitmCaShareAddr string
+	mitmCaShareMu   sync.Mutex
 	// v2.3.7 第 8 项 Tailscale helper（见 v237mesh.go）：
 	meshProc    *exec.Cmd
 	meshMu      sync.Mutex // 保护 meshProc / meshAuthKey / meshLastErr
@@ -462,7 +467,7 @@ func main() {
 	app = &App{dataDir: dataDir(), secret: randomSecret(), startedAt: time.Now(), delayCache: map[string]delayCacheEntry{}, delayWorkers: 8}
 	app.delayQueue = newDelayQueue(app)
 	app.delayQueue.start()
-	go app.memWatchdogLoop() // v2.3.7：内存看门狗（只 GC + 清缓存 + 通知，绝不断流）
+	go app.memWatchdogLoop()          // v2.3.7：内存看门狗（只 GC + 清缓存 + 通知，绝不断流）
 	go app.geoFullDownloadOnStartup() // v2.3.7：首次启动后台下完整版地理库
 	if err := os.MkdirAll(app.dataDir, 0755); err != nil {
 		logger.Fatalf("创建数据目录失败: %v", err)
@@ -538,7 +543,7 @@ func main() {
 	syncAutostartState()
 	go app.autoUpdateLoop()
 	go app.watchdogLoop()
-	go app.wifiSceneLoop() // v2.9.0：Wi-Fi 场景轮询（默认关，没配规则不动作）
+	go app.wifiSceneLoop()   // v2.9.0：Wi-Fi 场景轮询（默认关，没配规则不动作）
 	go app.core().connLoop() // 2b 步骤 ②：连接推送循环搬进 MihomoCore
 	go app.friendPollLoop()
 	go app.failoverLoop()
@@ -574,16 +579,16 @@ func main() {
 	mux.HandleFunc("/api/killswitch", apiKillSwitch)
 	mux.HandleFunc("/api/usage-stats", apiUsageStats)
 	mux.HandleFunc("/api/custom-rules", apiCustomRules)
-	mux.HandleFunc("/api/rules", apiRules)       // v2.3.8：结构化规则
+	mux.HandleFunc("/api/rules", apiRules)        // v2.3.8：结构化规则
 	mux.HandleFunc("/api/rule-sets", apiRuleSets) // v2.3.8：规则集订阅
 	mux.HandleFunc("/api/subscriptions", apiSubscriptions)
 	mux.HandleFunc("/api/netlog", apiNetLog)
 	mux.HandleFunc("/api/connections", apiConnections)
 	mux.HandleFunc("/api/connections/", apiCloseConnection) // 2.7.1：断开单条连接
-	mux.HandleFunc("/api/nettest/ip", apiNetTestIP)       // v2.7.5：网络测试页
-	mux.HandleFunc("/api/nettest/probe", apiNetTestProbe) // v2.7.5：站点探针
-	mux.HandleFunc("/api/nettest/route", apiNetTestRoute) // v2.7.5：Route Probe
-	mux.HandleFunc("/api/nettest/pin", apiNetTestPin)     // v2.7.5：钉规则
+	mux.HandleFunc("/api/nettest/ip", apiNetTestIP)         // v2.7.5：网络测试页
+	mux.HandleFunc("/api/nettest/probe", apiNetTestProbe)   // v2.7.5：站点探针
+	mux.HandleFunc("/api/nettest/route", apiNetTestRoute)   // v2.7.5：Route Probe
+	mux.HandleFunc("/api/nettest/pin", apiNetTestPin)       // v2.7.5：钉规则
 	mux.HandleFunc("/api/favorites", apiFavorites)
 	mux.HandleFunc("/api/autostart", apiAutostart)
 	mux.HandleFunc("/api/core-update", apiCoreUpdate)
@@ -603,7 +608,7 @@ func main() {
 	mux.HandleFunc("/api/game-mode", apiGameMode)
 	// v2.3.4 新增接口
 	mux.HandleFunc("/api/proxy-groups", apiProxyGroups)
-	mux.HandleFunc("/api/node-pool", apiNodePool) // v2.9.0：节点池 + 拼装分组
+	mux.HandleFunc("/api/node-pool", apiNodePool)     // v2.9.0：节点池 + 拼装分组
 	mux.HandleFunc("/api/wifi-scenes", apiWifiScenes) // v2.9.0：Wi-Fi 场景
 	mux.HandleFunc("/api/latency-trend", apiLatencyTrend)
 	mux.HandleFunc("/api/geodata", apiGeodata)
@@ -626,8 +631,10 @@ func main() {
 	mux.HandleFunc("/api/language", apiLanguage)
 	mux.HandleFunc("/api/i18n", apiI18n)
 	mux.HandleFunc("/api/config-check", apiConfigCheck)
-	mux.HandleFunc("/api/mitm", apiMitm) // v2.3.7 第 9 项：MITM 设置
-	mux.HandleFunc("/api/mesh", apiMesh) // v2.3.7 第 8 项：Tailscale 组网
+	mux.HandleFunc("/api/mitm", apiMitm)            // v2.3.7 第 9 项：MITM 设置
+	mux.HandleFunc("/api/mitm/flows", apiMitmFlows) // v3.0：Flows 查看
+	mux.HandleFunc("/api/mitm/ca-qr", apiMitmCaQR)  // v3.0：扫码装 CA
+	mux.HandleFunc("/api/mesh", apiMesh)            // v2.3.7 第 8 项：Tailscale 组网
 	registerV235Routes(mux)
 
 	addr := fmt.Sprintf("127.0.0.1:%d", app.uiPort)
@@ -2616,32 +2623,32 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		theme = "auto"
 	}
 	writeJSON(w, map[string]interface{}{
-		"running":              app.running,
-		"current":              now,
-		"up":                   formatBytes(app.trafficUp),
-		"down":                 formatBytes(app.trafficDn),
-		"speedUp":              formatBytes(app.speedUp) + "/s",
-		"speedDown":            formatBytes(app.speedDn) + "/s",
-		"today_up":             formatBytes(tUp),
-		"today_down":           formatBytes(tDown),
-		"month_up":             formatBytes(mUp),
-		"month_down":           formatBytes(mDown),
-		"today_app_up":         formatBytes(aUp),
-		"today_app_down":       formatBytes(aDown),
-		"month_app_up":         formatBytes(amUp),
-		"month_app_down":       formatBytes(amDown),
-		"net_blocked":          app.netBlocked,
-		"hasSub":               app.state.SubscriptionURL != "" || app.state.Aggregated,
-		"subURL":               app.state.SubscriptionURL,
-		"aggregated":           app.state.Aggregated,
-		"sub_count":            len(app.state.Subscriptions),
-		"kill_switch":          app.state.KillSwitch,
+		"running":             app.running,
+		"current":             now,
+		"up":                  formatBytes(app.trafficUp),
+		"down":                formatBytes(app.trafficDn),
+		"speedUp":             formatBytes(app.speedUp) + "/s",
+		"speedDown":           formatBytes(app.speedDn) + "/s",
+		"today_up":            formatBytes(tUp),
+		"today_down":          formatBytes(tDown),
+		"month_up":            formatBytes(mUp),
+		"month_down":          formatBytes(mDown),
+		"today_app_up":        formatBytes(aUp),
+		"today_app_down":      formatBytes(aDown),
+		"month_app_up":        formatBytes(amUp),
+		"month_app_down":      formatBytes(amDown),
+		"net_blocked":         app.netBlocked,
+		"hasSub":              app.state.SubscriptionURL != "" || app.state.Aggregated,
+		"subURL":              app.state.SubscriptionURL,
+		"aggregated":          app.state.Aggregated,
+		"sub_count":           len(app.state.Subscriptions),
+		"kill_switch":         app.state.KillSwitch,
 		"usage_stats_enabled": app.state.UsageStatsEnabled,
-		"kill_dead":            app.killDead,
-		"nodeCount":            len(app.proxies),
-		"error":                app.lastErr,
-		"core":                 "mihomo v1.19.36",
-		"mode":                 app.state.Mode,
+		"kill_dead":           app.killDead,
+		"nodeCount":           len(app.proxies),
+		"error":               app.lastErr,
+		"core":                "mihomo v1.19.36",
+		"mode":                app.state.Mode,
 		// 2b 步骤 ③：核心选择（默认核心 / 自研核；引擎接入在第 5 步之前仍是默认核心）
 		"core_choice":          normalizeCoreChoice(app.state.CoreChoice),
 		"autoUpdateHours":      app.state.AutoUpdateHours,
@@ -2675,29 +2682,29 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		"game_mode":            app.state.GameMode,
 		"failover_from":        app.state.FailoverFrom,
 		// v2.3.5：保活与性能（O5/O2/O1）+ 外观（B1/B2/B7/B8）
-		"crashed_last":         app.crashedLast,
-		"proxy_recovered":      app.proxyRecovered,
-		"proxy_recovered_msg":  app.proxyRecoveredMsg,
-		"startup_ms":           app.startupMs,
-		"mem_mb":               appMemMB(),
-		"mcp_enabled":          app.state.MCPEnabled,
-		"mcp_token_enabled":    app.state.MCPTokenEnabled,
+		"crashed_last":        app.crashedLast,
+		"proxy_recovered":     app.proxyRecovered,
+		"proxy_recovered_msg": app.proxyRecoveredMsg,
+		"startup_ms":          app.startupMs,
+		"mem_mb":              appMemMB(),
+		"mcp_enabled":         app.state.MCPEnabled,
+		"mcp_token_enabled":   app.state.MCPTokenEnabled,
 		// v2.8.0：apiStatus 已持 app.mu，调不拿锁的版本（调 nodeExitJSON 会自锁死）。
-		"node_exit":            app.nodeExitJSONLocked(),
+		"node_exit": app.nodeExitJSONLocked(),
 		// v2.9.0：节点名 → 节点 ID（界面按 ID 查探针缓存用）。
-		"node_pool_ids":        app.nodePoolLocked().allNameToID(),
-		"scene_preset":         app.state.ScenePreset,
-		"proxy_mode":           app.state.ProxyMode,
-		"chain_count":          len(app.state.Chains),
-		"game_prompt":          app.gamePrompt,
-		"skin":                 app.state.Skin,
-		"icon_variant":         app.state.IconVariant,
-		"font_size":            app.state.FontSize,
-		"switch_anim":          app.state.SwitchAnim,
-		"liquid_glass":         app.state.LiquidGlass,
-		"dark_auto_sun":        app.state.DarkAutoSun,
-		"onboarded":            app.state.Onboarded,
-		"dark_now":             app.darkNowLocked(),
+		"node_pool_ids": app.nodePoolLocked().allNameToID(),
+		"scene_preset":  app.state.ScenePreset,
+		"proxy_mode":    app.state.ProxyMode,
+		"chain_count":   len(app.state.Chains),
+		"game_prompt":   app.gamePrompt,
+		"skin":          app.state.Skin,
+		"icon_variant":  app.state.IconVariant,
+		"font_size":     app.state.FontSize,
+		"switch_anim":   app.state.SwitchAnim,
+		"liquid_glass":  app.state.LiquidGlass,
+		"dark_auto_sun": app.state.DarkAutoSun,
+		"onboarded":     app.state.Onboarded,
+		"dark_now":      app.darkNowLocked(),
 	})
 }
 
@@ -2967,53 +2974,53 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 		app.mu.Lock()
 		defer app.mu.Unlock()
 		writeJSON(w, map[string]interface{}{
-			"ok":                true,
-			"auto_update_hours": app.state.AutoUpdateHours,
-			"update_on_start":   app.state.UpdateOnStart,
-			"last_updated":      formatTime(app.state.LastUpdatedAt),
-			"traffic_quota_gb":  app.state.TrafficQuotaGB,
-			"traffic_alert_pct": app.state.TrafficAlertPct,
-			"traffic_alert_off": app.state.TrafficAlertOff,
-			"sched_enabled":     app.state.SchedEnabled,
-			"sched_on":          app.state.SchedOn,
-			"sched_off":         app.state.SchedOff,
-			"theme":             app.state.Theme,
-			"language":          normalizeLanguage(app.state.Language),
+			"ok":                 true,
+			"auto_update_hours":  app.state.AutoUpdateHours,
+			"update_on_start":    app.state.UpdateOnStart,
+			"last_updated":       formatTime(app.state.LastUpdatedAt),
+			"traffic_quota_gb":   app.state.TrafficQuotaGB,
+			"traffic_alert_pct":  app.state.TrafficAlertPct,
+			"traffic_alert_off":  app.state.TrafficAlertOff,
+			"sched_enabled":      app.state.SchedEnabled,
+			"sched_on":           app.state.SchedOn,
+			"sched_off":          app.state.SchedOff,
+			"theme":              app.state.Theme,
+			"language":           normalizeLanguage(app.state.Language),
 			"language_effective": effectiveLanguageLocked(app.state.Language),
 			// 2b 步骤 ③：核心选择（默认核心 / 自研核）+ 当前节点不适用时的提示
 			"core_choice":      normalizeCoreChoice(app.state.CoreChoice),
 			"core_choice_note": app.coreChoiceNoteLocked(),
-			"sound_off":         app.state.SoundOff,
-			"ads_block_off":     app.state.AdsBlockOff,
-			"friend_alert_off":  app.state.FriendAlertOff,
-			"delay_method":      normalizeDelayMethod(app.state.DelayMethod),
-			"delay_url":         app.state.DelayURL,
+			"sound_off":        app.state.SoundOff,
+			"ads_block_off":    app.state.AdsBlockOff,
+			"friend_alert_off": app.state.FriendAlertOff,
+			"delay_method":     normalizeDelayMethod(app.state.DelayMethod),
+			"delay_url":        app.state.DelayURL,
 			// v2.3.4 新增设置（回显给界面）
-			"skin":                 app.state.Skin,
-			"icon_variant":         app.state.IconVariant,
-			"font_size":            app.state.FontSize,
-			"switch_anim":          app.state.SwitchAnim,
-			"liquid_glass":         app.state.LiquidGlass,
-			"dark_auto_sun":        app.state.DarkAutoSun,
-			"latitude":             app.state.Latitude,
-			"longitude":            app.state.Longitude,
-			"onboarded":            app.state.Onboarded,
-			"auto_speed_enabled":   app.state.AutoSpeedEnabled,
-			"auto_speed_minutes":   app.state.AutoSpeedMinutes,
-			"auto_speed_switch":    app.state.AutoSpeedSwitch,
-			"geo_auto_update":      app.state.GeoAutoUpdate,
-			"geo_updated_at":       formatTime(app.state.GeoUpdatedAt),
-			"webdav_url":           app.state.WebDAVURL,
-			"webdav_user":          app.state.WebDAVUser,
-			"webdav_configured":    app.state.WebDAVPassEnc != "",
-			"cloud_sync_on":        app.state.CloudSyncOn,
-			"time_node_rules":      app.state.TimeNodeRules,
-			"dns_enabled":          app.state.DNSEnabled,
-			"dns_mode":             app.state.DNSMode,
-			"dns_servers":          app.state.DNSServers,
+			"skin":                  app.state.Skin,
+			"icon_variant":          app.state.IconVariant,
+			"font_size":             app.state.FontSize,
+			"switch_anim":           app.state.SwitchAnim,
+			"liquid_glass":          app.state.LiquidGlass,
+			"dark_auto_sun":         app.state.DarkAutoSun,
+			"latitude":              app.state.Latitude,
+			"longitude":             app.state.Longitude,
+			"onboarded":             app.state.Onboarded,
+			"auto_speed_enabled":    app.state.AutoSpeedEnabled,
+			"auto_speed_minutes":    app.state.AutoSpeedMinutes,
+			"auto_speed_switch":     app.state.AutoSpeedSwitch,
+			"geo_auto_update":       app.state.GeoAutoUpdate,
+			"geo_updated_at":        formatTime(app.state.GeoUpdatedAt),
+			"webdav_url":            app.state.WebDAVURL,
+			"webdav_user":           app.state.WebDAVUser,
+			"webdav_configured":     app.state.WebDAVPassEnc != "",
+			"cloud_sync_on":         app.state.CloudSyncOn,
+			"time_node_rules":       app.state.TimeNodeRules,
+			"dns_enabled":           app.state.DNSEnabled,
+			"dns_mode":              app.state.DNSMode,
+			"dns_servers":           app.state.DNSServers,
 			"latency_alert_enabled": app.state.LatencyAlertEnabled,
-			"latency_alert_ms":     app.state.LatencyAlertMs,
-			"proxy_groups":         app.state.ProxyGroups,
+			"latency_alert_ms":      app.state.LatencyAlertMs,
+			"proxy_groups":          app.state.ProxyGroups,
 			// v2.3.5 追加设置（回显给界面）
 			"mcp_enabled":            app.state.MCPEnabled,
 			"mcp_token_enabled":      app.state.MCPTokenEnabled,
@@ -3033,10 +3040,10 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 			"mitm_enabled":      app.state.MitmEnabled,
 			"mitm_ca_installed": app.state.MitmCAInstalled,
 			// v2.3.7 第 8 项 Tailscale（回显给界面；登录走 /api/mesh）
-			"mesh_hostname":           app.state.MeshHostname,
-			"mesh_ephemeral":          app.state.MeshEphemeral,
-			"mesh_exit_node":          app.state.MeshExitNode,
-			"mesh_accept_routes":      app.state.MeshAcceptRoutes,
+			"mesh_hostname":            app.state.MeshHostname,
+			"mesh_ephemeral":           app.state.MeshEphemeral,
+			"mesh_exit_node":           app.state.MeshExitNode,
+			"mesh_accept_routes":       app.state.MeshAcceptRoutes,
 			"mesh_advertise_exit_node": app.state.MeshAdvertiseExitNode,
 			// v2.9.0：关闭窗口行为（tray 藏托盘继续跑 / quit 关窗口即退出 / ask 每次问）
 			"close_behavior": normalizeCloseBehavior(app.state.CloseBehavior),
@@ -3062,30 +3069,30 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 		// 2b 步骤 ③：核心选择（mihomo 默认核心 / jc-core 自研核）
 		CoreChoice *string `json:"core_choice"`
 		// v2.3.4 新增设置
-		Skin                *string         `json:"skin"`
-		IconVariant         *string         `json:"icon_variant"`
-		FontSize            *string         `json:"font_size"`
-		SwitchAnim          *string         `json:"switch_anim"`
-		LiquidGlass         *bool           `json:"liquid_glass"`
-		DarkAutoSun         *bool           `json:"dark_auto_sun"`
-		Latitude            *float64        `json:"latitude"`
-		Longitude           *float64        `json:"longitude"`
-		Onboarded           *bool           `json:"onboarded"`
-		AutoSpeedEnabled    *bool           `json:"auto_speed_enabled"`
-		AutoSpeedMinutes    *int            `json:"auto_speed_minutes"`
-		AutoSpeedSwitch     *bool           `json:"auto_speed_switch"`
-		GeoAutoUpdate       *bool           `json:"geo_auto_update"`
-		WebDAVURL           *string         `json:"webdav_url"`
-		WebDAVUser          *string         `json:"webdav_user"`
-		CloudSyncOn         *bool           `json:"cloud_sync_on"`
-		TimeNodeRules       []TimeNodeRule  `json:"time_node_rules"`
-		DNSEnabled          *bool           `json:"dns_enabled"`
-		DNSMode             *string         `json:"dns_mode"`
-		DNSServers          []string        `json:"dns_servers"`
-		LatencyAlertEnabled *bool           `json:"latency_alert_enabled"`
-		LatencyAlertMs      *int            `json:"latency_alert_ms"`
+		Skin                *string        `json:"skin"`
+		IconVariant         *string        `json:"icon_variant"`
+		FontSize            *string        `json:"font_size"`
+		SwitchAnim          *string        `json:"switch_anim"`
+		LiquidGlass         *bool          `json:"liquid_glass"`
+		DarkAutoSun         *bool          `json:"dark_auto_sun"`
+		Latitude            *float64       `json:"latitude"`
+		Longitude           *float64       `json:"longitude"`
+		Onboarded           *bool          `json:"onboarded"`
+		AutoSpeedEnabled    *bool          `json:"auto_speed_enabled"`
+		AutoSpeedMinutes    *int           `json:"auto_speed_minutes"`
+		AutoSpeedSwitch     *bool          `json:"auto_speed_switch"`
+		GeoAutoUpdate       *bool          `json:"geo_auto_update"`
+		WebDAVURL           *string        `json:"webdav_url"`
+		WebDAVUser          *string        `json:"webdav_user"`
+		CloudSyncOn         *bool          `json:"cloud_sync_on"`
+		TimeNodeRules       []TimeNodeRule `json:"time_node_rules"`
+		DNSEnabled          *bool          `json:"dns_enabled"`
+		DNSMode             *string        `json:"dns_mode"`
+		DNSServers          []string       `json:"dns_servers"`
+		LatencyAlertEnabled *bool          `json:"latency_alert_enabled"`
+		LatencyAlertMs      *int           `json:"latency_alert_ms"`
 		// v2.3.5 追加设置
-		MCPEnabled           *bool `json:"mcp_enabled"`
+		MCPEnabled *bool `json:"mcp_enabled"`
 		// v2.8.0：MCP token 鉴权开关与重新生成
 		MCPTokenEnabled      *bool `json:"mcp_token_enabled"`
 		MCPTokenRegen        *bool `json:"mcp_token_regen"`

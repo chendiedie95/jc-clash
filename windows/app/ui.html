@@ -382,6 +382,7 @@
     <button class="nav-btn" id="nav-subs" data-page="subs">📥 <span class="lbl">订阅</span></button>
     <button class="nav-btn" id="nav-rules" data-page="rules">🚦 <span class="lbl">规则</span></button>
     <button class="nav-btn" id="nav-connections" data-page="connections">🔗 <span class="lbl">连接</span></button>
+    <button class="nav-btn" id="nav-flows" data-page="flows">🔍 <span class="lbl" data-i18n="flows_title">抓包</span></button>
     <button class="nav-btn" id="nav-nettest" data-page="nettest">🧪 <span class="lbl">网络测试</span></button>
     <button class="nav-btn" id="nav-logs" data-page="logs">📋 <span class="lbl">日志</span></button>
     <button class="nav-btn" id="nav-settings" data-page="settings">⚙️ <span class="lbl">设置</span></button>
@@ -929,6 +930,28 @@
       <div class="muted" style="margin-top:8px">只存本机内存，代理关了就清空，不写盘、不上传。</div>
     </div>
     </section>
+    <section class="page" id="page-flows">
+      <div class="page-head" data-i18n="flows_title">抓包</div>
+    <div class="card set-card">
+      <h2>🔍 <span data-i18n="flows_title">抓包</span></h2>
+      <div class="row" style="margin-bottom:8px">
+        <span class="muted" id="flowStatus">MITM 未运行</span>
+        <button class="btn gray small" id="flowRefreshBtn" data-i18n="flows_refresh">刷新</button>
+        <button class="btn gray small" id="flowClearBtn" data-i18n="flows_clear">清空</button>
+      </div>
+      <div class="muted" style="margin-bottom:8px" data-i18n="flows_hint">只看不改：实时查看本机 HTTP/HTTPS、SSE、WebSocket 流量（只记方法、域名、状态码、大小、耗时，不记查询串与正文）。MITM 默认关闭，只抓本机自己的流量。</div>
+      <div class="tbl-wrap">
+        <table class="conn">
+          <thead><tr><th>时间</th><th>方法</th><th>域名</th><th>路径</th><th>状态</th><th>大小</th><th>耗时</th><th>类型</th><th>规则</th></tr></thead>
+          <tbody id="flowBody"><tr><td colspan="9" class="empty" data-i18n="flows_empty">暂无流量</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card set-card" id="flowDetailCard" style="display:none">
+      <h2>📄 流量详情</h2>
+      <div id="flowDetail"></div>
+    </div>
+    </section>
     <section class="page" id="page-nettest">
       <div class="page-head">网络测试</div>
     <div class="card set-card">
@@ -1115,6 +1138,12 @@
       </div>
       <div class="muted" id="mitmInstallHint" style="margin-top:6px">双击证书文件按向导安装，或在命令行运行 certutil 命令；安装时核对指纹，程序不会静默装根证书。</div>
       <div class="muted" id="mitmCertutil" style="margin-top:4px;font-size:11px;word-break:break-all"></div>
+      <div class="kv" style="margin-top:8px"><span data-i18n="flows_ca_qr">扫码装 CA（局域网设备）</span><button class="btn small" id="mitmQrBtn">显示二维码</button></div>
+      <div id="mitmQrBox" style="display:none;margin-top:8px">
+        <img id="mitmQrImg" style="width:180px;height:180px;background:#fff;padding:8px;border-radius:8px" alt="CA 安装二维码">
+        <div class="muted" id="mitmQrUrl" style="word-break:break-all;margin-top:4px"></div>
+        <div class="muted">手机扫码下载证书安装；安装时核对指纹与上面显示的一致。只在需要时启动分享，证书删了就停。</div>
+      </div>
       <div class="kv" style="margin-top:8px"><span data-i18n="mitm_installed_confirm">我已按指纹核对并安装 CA</span><label class="switch"><input type="checkbox" id="mitmInstalledChk"><span class="slider"></span></label></div>
       <div class="kv"><span data-i18n="mitm_enable">MITM 总开关</span><label class="switch"><input type="checkbox" id="mitmChk"><span class="slider"></span></label></div>
       <div class="muted" id="mitmErr" style="margin-top:6px"></div>
@@ -2379,9 +2408,90 @@ $('mitmInstalledChk').onchange = async (ev) => {
   refreshMitm();
 };
 $('mitmChk').onchange = async (ev) => {
+  if (ev.target.checked && !confirm('即将开启抓包：只抓本机自己的流量，HTTPS 只看元数据、不存内容；关闭即停、不留后台拦截。确定开启吗？')) {
+    ev.target.checked = false;
+    return;
+  }
   const r = await api('/api/mitm', {action: 'set-enabled', enabled: ev.target.checked});
   if (!r.ok) { alert('保存失败：' + r.error); ev.target.checked = !ev.target.checked; return; }
   refreshMitm();
+};
+$('mitmQrBtn').onclick = async () => {
+  const box = $('mitmQrBox');
+  if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+  const r = await api('/api/mitm/ca-qr', null, 'GET');
+  if (!r.ok) { alert('显示二维码失败：' + (r.error || '未知错误')); return; }
+  if (!r.url) { alert('本机没有局域网 IP，无法生成安装地址；请直接双击证书文件安装。'); return; }
+  if (r.qr_png_base64) $('mitmQrImg').src = 'data:image/png;base64,' + r.qr_png_base64;
+  $('mitmQrUrl').textContent = '安装地址：' + r.url;
+  box.style.display = '';
+};
+
+// ---- Flows 抓包查看（v3.0：只看不改） ----
+let flowsCache = [];
+function fmtFlowBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(2) + ' MB';
+}
+function fmtFlowTime(ts) {
+  const d = new Date(Number(ts) || 0);
+  const p = x => String(x).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+async function refreshFlows() {
+  try {
+    const r = await api('/api/mitm/flows', null, 'GET');
+    if (!r.ok) return;
+    $('flowStatus').textContent = r.running ? 'MITM 运行中 · 已记 ' + (r.flows || []).length + ' 条' : 'MITM 未运行（先在设置里生成 CA、安装、打开开关）';
+    flowsCache = r.flows || [];
+    const body = $('flowBody');
+    body.innerHTML = '';
+    if (!flowsCache.length) {
+      body.innerHTML = '<tr><td colspan="9" class="empty">暂无流量</td></tr>';
+      return;
+    }
+    flowsCache.slice().reverse().forEach(f => {
+      const tr = document.createElement('tr');
+      tr.style.cursor = 'pointer';
+      const rules = (f.rules || []).length ? (f.rules || []).length + ' 条' : '—';
+      tr.innerHTML = '<td>' + escapeHtml(fmtFlowTime(f.ts)) + '</td><td>' + escapeHtml(f.method || '') + '</td><td>' + escapeHtml(f.host || '') + '</td><td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(f.path || '') + '</td><td>' + (f.status || '—') + '</td><td>' + escapeHtml(fmtFlowBytes((Number(f.req_bytes) || 0) + (Number(f.resp_bytes) || 0))) + '</td><td>' + (f.duration_ms != null ? f.duration_ms + ' ms' : '—') + '</td><td>' + escapeHtml(f.kind || '') + '</td><td>' + escapeHtml(rules) + '</td>';
+      tr.onclick = () => showFlowDetail(f);
+      body.appendChild(tr);
+    });
+  } catch(e) {}
+}
+function showFlowDetail(f) {
+  const card = $('flowDetailCard');
+  const box = $('flowDetail');
+  const rows = [
+    ['方法', f.method || '—'], ['域名', f.host || '—'], ['路径', f.path || '—'],
+    ['协议', (f.scheme || '—') + ' / ' + (f.kind || '—')],
+    ['状态码', f.status ? String(f.status) : '—'],
+    ['请求体', fmtFlowBytes(f.req_bytes)], ['响应体', fmtFlowBytes(f.resp_bytes)],
+    ['耗时', (f.duration_ms != null ? f.duration_ms + ' ms' : '—')],
+    ['TLS 拦截', f.intercepted ? '是（已解密查看元数据）' : '否（透传，只记域名与字节数）'],
+    ['时间', new Date(Number(f.ts) || 0).toLocaleString()],
+  ];
+  if (f.error) rows.push(['错误', f.error]);
+  let html = rows.map(([k, v]) => '<div class="kv"><span>' + escapeHtml(k) + '</span><b>' + escapeHtml(v) + '</b></div>').join('');
+  if ((f.rules || []).length) {
+    html += '<div class="muted" style="margin-top:8px">命中的改写规则（只标记，本版不执行改写）：</div>' +
+      (f.rules || []).map(r => '<div style="font-size:13px;margin-top:2px">• ' + escapeHtml(r) + '</div>').join('');
+  } else {
+    html += '<div class="muted" style="margin-top:8px">没有命中任何改写规则。</div>';
+  }
+  html += '<div class="muted" style="margin-top:8px">只记元数据：不含 URL 查询串、不含请求体与响应体。</div>';
+  box.innerHTML = html;
+  card.style.display = '';
+}
+$('flowRefreshBtn').onclick = () => refreshFlows();
+$('flowClearBtn').onclick = async () => {
+  if (!confirm('清空全部流量记录？')) return;
+  const r = await api('/api/mitm/flows', {action: 'clear'});
+  if (!r.ok) alert('清空失败：' + (r.error || '未知错误'));
+  refreshFlows();
 };
 $('mitmAddBtn').onclick = async () => {
   const name = $('mitmName').value.trim(), content = $('mitmContent').value;
@@ -4295,7 +4405,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // 侧边栏分页（2.7.1，参考 Clash Verge 的页面结构）
-const PAGES = ['home', 'proxies', 'subs', 'rules', 'connections', 'nettest', 'logs', 'settings'];
+const PAGES = ['home', 'proxies', 'subs', 'rules', 'connections', 'flows', 'nettest', 'logs', 'settings'];
 // v2.7.2（性能）：各页首次切入时才拉自己的数据（启动时不再全量拉）
 const pageLoaded = {};
 function showPage(name) {
@@ -4308,6 +4418,7 @@ function showPage(name) {
   });
   try { localStorage.setItem('jcgo_page', name); } catch (e) {}
   if (name === 'connections') { refreshConnections(); refreshNetLog(); }
+  if (name === 'flows') { refreshFlows(); }
   if (name === 'nettest' && !pageLoaded.nettest) { pageLoaded.nettest = true; refreshNetTestIP(); }
   if (name === 'logs') loadLogs();
   if (name === 'proxies') refreshNodes();
@@ -4321,6 +4432,8 @@ document.querySelectorAll('#sidebar .nav-btn').forEach(b => {
 setInterval(() => {
   const p = document.getElementById('page-logs');
   if (p && p.classList.contains('active')) loadLogs();
+  const f = document.getElementById('page-flows');
+  if (f && f.classList.contains('active')) refreshFlows();
 }, 5000);
 showPage((() => { try { return localStorage.getItem('jcgo_page') || 'home'; } catch (e) { return 'home'; } })());
 </script>

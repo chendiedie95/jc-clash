@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"miniclash/mitm"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -296,5 +297,138 @@ func TestMitmDoesNotBreakPowerOff(t *testing.T) {
 	err := a.powerOn()
 	if err == nil || !strings.Contains(err.Error(), "还没有导入订阅") {
 		t.Errorf("powerOn 应因没订阅失败，而不是 MITM，得到 %v", err)
+	}
+}
+
+// ================= v3.0：Flows 查看 + 扫码装 CA =================
+
+func getMitmFlows(t *testing.T) map[string]interface{} {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/mitm/flows", nil)
+	rec := httptest.NewRecorder()
+	apiMitmFlows(rec, req)
+	return decodeOK(t, rec)
+}
+
+func TestMitmFlowsAPI(t *testing.T) {
+	dir := t.TempDir()
+	a := &App{dataDir: dir, running: true, mixPort: 7890}
+	defer setTestApp(t, a)()
+	// 没开 MITM：running=false、flows 为空。
+	st := getMitmFlows(t)
+	if st["ok"] != true || st["running"] != false {
+		t.Fatalf("没开 MITM 时 Flows 应 ok + 未运行：%v", st)
+	}
+	if flows, _ := st["flows"].([]interface{}); len(flows) != 0 {
+		t.Fatalf("没开 MITM 时 Flows 应为空，得到 %d 条", len(flows))
+	}
+	// 开 MITM（生成 CA + 确认安装 + 开开关）：running=true、flows 为空。
+	if decodeOK(t, postMitm(t, `{"action":"generate-ca"}`))["ok"] != true {
+		t.Fatal("生成 CA 失败")
+	}
+	postMitm(t, `{"action":"mark-ca-installed","installed":true}`)
+	postMitm(t, `{"action":"set-enabled","enabled":true}`)
+	st = getMitmFlows(t)
+	if st["running"] != true {
+		t.Fatalf("开 MITM 后 Flows 应为运行中：%v", st)
+	}
+	// 往代理里塞一条 Flow（不走真实流量，直接记）：接口应能看到它。
+	a.mitmProxy.Flows().Add(&mitm.Flow{Method: "GET", Host: "api.example.com", Path: "/v1/feed", Scheme: "https", Status: 200, Kind: mitm.FlowKindHTTPS, Intercepted: true, Rules: []string{"demo · URL重写 ^x → header"}})
+	st = getMitmFlows(t)
+	flows, _ := st["flows"].([]interface{})
+	if len(flows) != 1 {
+		t.Fatalf("应看到 1 条 Flow，得到 %d", len(flows))
+	}
+	f0, _ := flows[0].(map[string]interface{})
+	if f0["host"] != "api.example.com" || f0["status"] != float64(200) {
+		t.Fatalf("Flow 内容不对：%v", f0)
+	}
+	// 清空：再查应为空。
+	req := httptest.NewRequest(http.MethodPost, "/api/mitm/flows", strings.NewReader(`{"action":"clear"}`))
+	rec := httptest.NewRecorder()
+	apiMitmFlows(rec, req)
+	if decodeOK(t, rec)["ok"] != true {
+		t.Fatalf("清空 Flows 应成功：%s", rec.Body.String())
+	}
+	if flows, _ := getMitmFlows(t)["flows"].([]interface{}); len(flows) != 0 {
+		t.Fatalf("清空后 Flows 应为空，得到 %d 条", len(flows))
+	}
+	// 状态接口里也应有 flow_count。
+	if st := getMitm(t); st["flow_count"] == nil {
+		t.Fatalf("状态里应有 flow_count：%v", st)
+	}
+}
+
+func TestMitmCaQRAPI(t *testing.T) {
+	dir := t.TempDir()
+	a := &App{dataDir: dir}
+	defer setTestApp(t, a)()
+	defer func() {
+		app.mu.Lock()
+		app.mitmStopCaShareLocked()
+		app.mu.Unlock()
+	}()
+	// 没 CA：应明确报错。
+	req := httptest.NewRequest(http.MethodGet, "/api/mitm/ca-qr", nil)
+	rec := httptest.NewRecorder()
+	apiMitmCaQR(rec, req)
+	if res := decodeOK(t, rec); res["ok"] != false {
+		t.Fatalf("没 CA 时 ca-qr 应失败：%v", res)
+	}
+	// 生成 CA 后再查。
+	if decodeOK(t, postMitm(t, `{"action":"generate-ca"}`))["ok"] != true {
+		t.Fatal("生成 CA 失败")
+	}
+	rec = httptest.NewRecorder()
+	apiMitmCaQR(rec, req)
+	res := decodeOK(t, rec)
+	if res["ok"] != true {
+		t.Fatalf("有 CA 时 ca-qr 应成功：%s", rec.Body.String())
+	}
+	// 沙箱可能没有局域网 IP：有地址时才验二维码与下载。
+	urlStr, _ := res["url"].(string)
+	qrB64, _ := res["qr_png_base64"].(string)
+	if urlStr != "" {
+		if !strings.HasSuffix(urlStr, "/ca-cert.pem") {
+			t.Fatalf("安装地址应以 /ca-cert.pem 结尾，得到 %q", urlStr)
+		}
+		if qrB64 == "" {
+			t.Fatal("有安装地址时应返回二维码 PNG（base64）")
+		}
+		// 真去下载：应拿到与磁盘上一致的证书。沙箱里连本机局域网 IP
+		// 不通（流量会被沙箱网络层拐走），走回环取同一份服务验证。
+		certOnDisk, err := os.ReadFile(filepath.Join(dir, "mitm", "ca-cert.pem"))
+		if err != nil {
+			t.Fatalf("读磁盘证书失败：%v", err)
+		}
+		httpClient := &http.Client{Timeout: 5 * time.Second}
+		loopbackURL := fmt.Sprintf("http://127.0.0.1:%d/ca-cert.pem", mitmCaSharePort)
+		resp, err := httpClient.Get(loopbackURL)
+		if err != nil {
+			t.Fatalf("下载 CA 证书失败：%v", err)
+		}
+		defer resp.Body.Close()
+		got, _ := io.ReadAll(resp.Body)
+		if string(got) != string(certOnDisk) {
+			t.Fatalf("下载的证书与磁盘上的不一致（%d vs %d 字节）", len(got), len(certOnDisk))
+		}
+		// 分享服务只 serve 证书：别的路径应 404。
+		resp2, err := httpClient.Get(fmt.Sprintf("http://127.0.0.1:%d/ca-key.pem", mitmCaSharePort))
+		if err != nil {
+			t.Fatalf("探私钥路径失败：%v", err)
+		}
+		defer resp2.Body.Close()
+		if resp2.StatusCode != http.StatusNotFound {
+			t.Fatalf("私钥路径应 404，得到 %d", resp2.StatusCode)
+		}
+	} else {
+		t.Log("本机没有局域网 IP，跳过二维码下载验证（只验了接口返回）")
+	}
+	// 删 CA 后分享应停：再调应失败。
+	postMitm(t, `{"action":"delete-ca"}`)
+	rec = httptest.NewRecorder()
+	apiMitmCaQR(rec, req)
+	if res := decodeOK(t, rec); res["ok"] != false {
+		t.Fatalf("删 CA 后 ca-qr 应失败：%v", res)
 	}
 }

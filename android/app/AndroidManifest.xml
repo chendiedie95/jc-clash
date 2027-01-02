@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.jcclash"
-    android:versionCode="26"
-    android:versionName="2.9.0">
+    android:versionCode="27"
+    android:versionName="3.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -80,6 +80,17 @@
             android:name=".ConnectionsActivity"
             android:exported="false"
             android:label="连接记录" />
+
+        <!-- v3.0：抓包（MitM）页与 Flows 查看页 -->
+        <activity
+            android:name=".MitmActivity"
+            android:exported="false"
+            android:label="抓包" />
+
+        <activity
+            android:name=".FlowsActivity"
+            android:exported="false"
+            android:label="抓包流量" />
 
         <activity
             android:name=".NetTestActivity"

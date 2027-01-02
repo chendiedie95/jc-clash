@@ -157,6 +157,11 @@ class MoreActivity : Activity() {
             startActivity(Intent(this@MoreActivity, ConnectionsActivity::class.java))
         }
 
+        // ---- 抓包（MitM，v3.0）----
+        findViewById<View>(R.id.btn_mitm).setOnClickListener {
+            startActivity(Intent(this@MoreActivity, MitmActivity::class.java))
+        }
+
         // ---- v2.3.4 新功能入口 ----
         findViewById<View>(R.id.btn_v234_weekly).setOnClickListener { showWeeklyReportDialog() }
         findViewById<View>(R.id.btn_v234_monthly).setOnClickListener { showMonthlyReportDialog() }

@@ -44,10 +44,29 @@ type Proxy struct {
 
 	Logger *log.Logger
 
+	// Flows 是抓到的流量记录（v3.0：只记元数据，环形缓冲 200 条）。
+	flows   *FlowStore
+	flowsMu sync.Mutex
+
 	mu    sync.Mutex
 	stats Stats
 	srv   *http.Server
 	ln    net.Listener
+}
+
+// Flows 返回流量记录库（按需建；独立锁，不与 stats 的 p.mu 混用）。
+func (p *Proxy) Flows() *FlowStore {
+	p.flowsMu.Lock()
+	defer p.flowsMu.Unlock()
+	if p.flows == nil {
+		p.flows = &FlowStore{}
+	}
+	return p.flows
+}
+
+// recordFlow 记一条已完成的流量（只记元数据，不记查询串与正文）。
+func (p *Proxy) recordFlow(f *Flow) {
+	p.Flows().Add(f)
 }
 
 // Stats 是代理计数（只计数，不含任何内容）。
@@ -140,16 +159,30 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleHTTP：明文 HTTP。只对 MITM 域名表里的 host 应用重写规则，
-// 其余 host 原样转发。
+// 其余 host 原样转发。v3.0：每条请求记一条 Flow（只记元数据）。
 func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	p.bump(func(s *Stats) { s.Requests++ })
 	host := r.URL.Host
 	if host == "" {
 		host = r.Host
 	}
+	flow := &Flow{
+		Method: r.Method, Host: host, Path: PathOf(r.URL.String()),
+		Scheme: "http", Kind: FlowKindHTTP,
+	}
+	record := func(status int, reqBytes, respBytes int64, errMsg string) {
+		flow.Status = status
+		flow.ReqBytes = reqBytes
+		flow.RespBytes = respBytes
+		flow.DurationMs = time.Since(start).Milliseconds()
+		flow.Error = errMsg
+		p.recordFlow(flow)
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, DefaultMaxBodySize+1))
 	if err != nil {
 		p.bump(func(s *Stats) { s.Errors++ })
+		record(502, 0, 0, "读请求体失败")
 		http.Error(w, "读请求体失败", http.StatusBadGateway)
 		return
 	}
@@ -157,18 +190,34 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 
 	mitm := p.Engine.Manager.MatchesMITM(host)
 	req := &HTTPRequest{Method: r.Method, URL: r.URL.String(), Header: r.Header.Clone(), Body: body}
+	flow.Intercepted = mitm
 	fwdReq := req
 	if mitm {
 		out := p.Engine.ProcessRequest(req)
 		switch out.Action {
 		case "reject":
 			p.bump(func(s *Stats) { s.Rejected++ })
+			flow.Rules = p.Engine.MatchRules(req, "")
+			flow.Status = out.Response.Status
+			flow.RespBytes = int64(len(out.Response.Body))
+			flow.DurationMs = time.Since(start).Milliseconds()
+			p.recordFlow(flow)
 			writeResponse(w, out.Response)
 			return
 		case "redirect":
+			flow.Rules = p.Engine.MatchRules(req, "")
+			flow.Status = out.Response.Status
+			flow.RespBytes = int64(len(out.Response.Body))
+			flow.DurationMs = time.Since(start).Milliseconds()
+			p.recordFlow(flow)
 			writeResponse(w, out.Response)
 			return
 		case "maplocal":
+			flow.Rules = p.Engine.MatchRules(req, "")
+			flow.Status = out.Response.Status
+			flow.RespBytes = int64(len(out.Response.Body))
+			flow.DurationMs = time.Since(start).Milliseconds()
+			p.recordFlow(flow)
 			writeResponse(w, out.Response)
 			return
 		}
@@ -184,6 +233,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		p.bump(func(s *Stats) { s.Errors++ })
 		p.logf("上行请求失败 host=%s err=%v", host, err)
+		record(502, int64(len(body)), 0, "上行请求失败")
 		http.Error(w, "上行请求失败", http.StatusBadGateway)
 		return
 	}
@@ -191,21 +241,26 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, DefaultMaxBodySize+1))
 	if err != nil {
 		p.bump(func(s *Stats) { s.Errors++ })
+		record(502, int64(len(body)), 0, "读响应体失败")
 		http.Error(w, "读响应体失败", http.StatusBadGateway)
 		return
 	}
 	out := &HTTPResponse{Status: resp.StatusCode, Header: resp.Header.Clone(), Body: respBody, ContentTyp: resp.Header.Get("Content-Type")}
+	ct := out.ContentTyp
 	if mitm {
 		out = p.Engine.ProcessResponse(req, out)
 	}
+	flow.Rules = p.Engine.MatchRules(req, ct)
+	flow.Kind = DetectKind("http", r.Header.Get("Upgrade"), out.Status, out.ContentTyp)
+	record(out.Status, int64(len(body)), int64(len(out.Body)), "")
 	writeResponse(w, out)
 }
 
 func (p *Proxy) forwardPlain(ctx context.Context, req *HTTPRequest) (*http.Response, error) {
 	tr := &http.Transport{
-		DialContext:         p.dialer(),
-		TLSClientConfig:     &tls.Config{InsecureSkipVerify: false},
-		DisableKeepAlives:   true,
+		DialContext:           p.dialer(),
+		TLSClientConfig:       &tls.Config{InsecureSkipVerify: false},
+		DisableKeepAlives:     true,
 		ResponseHeaderTimeout: 15 * time.Second,
 	}
 	upReq, err := http.NewRequestWithContext(ctx, req.Method, req.URL, strings.NewReader(string(req.Body)))
@@ -237,8 +292,10 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	p.mitmTLS(w, r, h, host)
 }
 
-// tunnelTCP：盲 TCP 隧道（CONNECT 透传）。
+// tunnelTCP：盲 TCP 隧道（CONNECT 透传）。v3.0：记一条 tunnel
+// Flow（只记域名、字节数、耗时，不解密、不记内容）。
 func (p *Proxy) tunnelTCP(w http.ResponseWriter, r *http.Request, addr string) {
+	start := time.Now()
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		http.Error(w, "不支持 Hijack", http.StatusInternalServerError)
@@ -249,16 +306,52 @@ func (p *Proxy) tunnelTCP(w http.ResponseWriter, r *http.Request, addr string) {
 		http.Error(w, "Hijack 失败", http.StatusInternalServerError)
 		return
 	}
+	hostOnly, _, _ := net.SplitHostPort(addr)
+	if hostOnly == "" {
+		hostOnly = addr
+	}
+	flow := &Flow{
+		Method: "CONNECT", Host: hostOnly, Scheme: "tunnel",
+		Kind: FlowKindTunnel, Intercepted: false,
+	}
+	flow = p.Flows().Add(flow)
 	upConn, err := p.dialer()(r.Context(), "tcp", addr)
 	if err != nil {
 		p.bump(func(s *Stats) { s.Errors++ })
 		p.logf("透传拨号失败 host=%s err=%v", addr, err)
 		clientConn.Close()
+		p.Flows().Touch(flow, func(f *Flow) {
+			f.DurationMs = time.Since(start).Milliseconds()
+			f.Error = "透传拨号失败"
+		})
 		return
 	}
 	clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
-	go pipe(clientConn, upConn)
-	go pipe(upConn, clientConn)
+	up := &countingConn{Conn: upConn}
+	down := &countingConn{Conn: clientConn}
+	done := make(chan struct{}, 2)
+	go func() { pipe(down, up); done <- struct{}{} }()
+	go func() { pipe(up, down); done <- struct{}{} }()
+	<-done
+	<-done
+	p.Flows().Touch(flow, func(f *Flow) {
+		// up.n 是从上行读到的字节（下行），down.n 是从客户端读到的（上行）。
+		f.ReqBytes = down.n
+		f.RespBytes = up.n
+		f.DurationMs = time.Since(start).Milliseconds()
+	})
+}
+
+// countingConn 记经过字节数的 Conn 包装（透传流量统计用）。
+type countingConn struct {
+	net.Conn
+	n int64
+}
+
+func (c *countingConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.n += int64(n)
+	return n, err
 }
 
 func pipe(dst, src net.Conn) {
@@ -302,6 +395,7 @@ func (p *Proxy) mitmTLS(w http.ResponseWriter, r *http.Request, host, addr strin
 
 	br := bufio.NewReader(tlsConn)
 	for {
+		reqStart := time.Now()
 		inner, err := http.ReadRequest(br)
 		if err != nil {
 			if err != io.EOF {
@@ -318,14 +412,29 @@ func (p *Proxy) mitmTLS(w http.ResponseWriter, r *http.Request, host, addr strin
 		} else {
 			inner.URL.Host = host
 		}
+		flow := &Flow{
+			Method: inner.Method, Host: host, Path: PathOf(inner.URL.String()),
+			Scheme: "https", Kind: FlowKindHTTPS, Intercepted: true,
+		}
+		record := func(status int, reqBytes, respBytes int64, ct, errMsg string) {
+			flow.Status = status
+			flow.ReqBytes = reqBytes
+			flow.RespBytes = respBytes
+			flow.DurationMs = time.Since(reqStart).Milliseconds()
+			flow.Kind = DetectKind("https", inner.Header.Get("Upgrade"), status, ct)
+			flow.Error = errMsg
+			p.recordFlow(flow)
+		}
 		body, err := io.ReadAll(io.LimitReader(inner.Body, DefaultMaxBodySize+1))
 		if err != nil {
 			p.bump(func(s *Stats) { s.Errors++ })
+			record(502, 0, 0, "", "读解密后请求体失败")
 			return
 		}
 		inner.Body.Close()
 
 		req := &HTTPRequest{Method: inner.Method, URL: inner.URL.String(), Header: inner.Header.Clone(), Body: body}
+		flow.Rules = p.Engine.MatchRules(req, "")
 		out := p.Engine.ProcessRequest(req)
 		var resp *HTTPResponse
 		switch out.Action {
@@ -344,11 +453,14 @@ func (p *Proxy) mitmTLS(w http.ResponseWriter, r *http.Request, host, addr strin
 				p.bump(func(s *Stats) { s.Errors++ })
 				p.logf("上行 TLS 请求失败 host=%s err=%v", addr, err)
 				resp = &HTTPResponse{Status: 502, Header: http.Header{}, Body: []byte("上行请求失败")}
+				record(502, int64(len(body)), int64(len(resp.Body)), "", "上行 TLS 请求失败")
 				writeResponseTo(tlsConn, resp)
 				return
 			}
 			resp = p.Engine.ProcessResponse(req, resp)
+			flow.Rules = p.Engine.MatchRules(req, resp.ContentTyp)
 		}
+		record(resp.Status, int64(len(body)), int64(len(resp.Body)), resp.ContentTyp, "")
 		writeResponseTo(tlsConn, resp)
 		if inner.Close {
 			return

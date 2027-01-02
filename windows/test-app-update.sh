@@ -46,12 +46,12 @@ grep -q "HasExited" app/appupdate.go; ok $? "更新助手验证新版还活着"
 grep -q "回滚" app/appupdate.go; ok $? "更新助手失败能回滚旧版"
 
 # 0b. --version：只打印版本号就退出（v2.3.7 更新器靠它验下载的安装包）
-V=$("$APP_BIN" --version 2>/dev/null); [ "$V" = "v2.9.0" ]; ok $? "--version 输出 v2.9.0"
+V=$("$APP_BIN" --version 2>/dev/null); [ "$V" = "v3.0" ]; ok $? "--version 输出 v3.0"
 
 # 1. 启动时自动检查：等 8 秒，状态里应已有最新版 v9.9.9（只提醒，不自动下载）
 sleep 8
 S=$(curl -s --max-time 5 $UI/api/status)
-chk "$S" '"app_version":"v2.9.0"' "当前应用版本是 v2.9.0"
+chk "$S" '"app_version":"v3.0"' "当前应用版本是 v3.0"
 chk "$S" '"app_update_latest":"v9.9.9"' "启动时自动检查到最新版 v9.9.9"
 chk "$S" '"app_update_available":true' "启动时检查出有更新"
 
@@ -59,8 +59,8 @@ chk "$S" '"app_update_available":true' "启动时检查出有更新"
 R=$(curl -s --max-time 10 $UI/api/app-update)
 chk "$R" '"ok":true' "手动检查新版 ok"
 chk "$R" '"latest":"v9.9.9"' "最新版是 v9.9.9"
-chk "$R" '"current":"v2.9.0"' "当前版是 v2.9.0"
-chk "$R" '"update_available":true' "v9.9.9 比 v2.9.0 新，有更新"
+chk "$R" '"current":"v3.0"' "当前版是 v3.0"
+chk "$R" '"update_available":true' "v9.9.9 比 v3.0 新，有更新"
 
 # 3. 下载更新（好包）：应成功，待安装文件存在且哈希对得上
 R=$(curl -s --max-time 60 -X POST $UI/api/app-update -H 'Content-Type: application/json' -d '{"action":"download"}')
@@ -83,16 +83,16 @@ chk "$R" '"ok":false' "Linux 上应用替换应失败"
 echo "$R" | grep -q "Windows"; ok $? "失败提示说明仅支持 Windows"
 kill -0 $APP_PID 2>/dev/null; ok $? "Linux 上拒绝替换后程序还在跑（没退出）"
 
-# 5. 已经是最新版：模拟服务器改报 v2.9.0，不应再有更新
-echo "v2.9.0 same" > /tmp/mock-app-release-scenario.txt
+# 5. 已经是最新版：模拟服务器改报 v3.0，不应再有更新
+echo "v3.0 same" > /tmp/mock-app-release-scenario.txt
 R=$(curl -s --max-time 10 $UI/api/app-update)
-chk "$R" '"update_available":false' "报 v2.9.0 后再检查无更新"
+chk "$R" '"update_available":false' "报 v3.0 后再检查无更新"
 
 # 6. 坏包：模拟服务器改报 v9.9.10（.sha256 是错的），下载应失败，不留待安装文件
 rm -rf /tmp/mctest-home3/.config/jcclash/update
 echo "v9.9.10 bad" > /tmp/mock-app-release-scenario.txt
 R=$(curl -s --max-time 10 $UI/api/app-update)
-chk "$R" '"update_available":true' "v9.9.10 比 v2.9.0 新，有更新"
+chk "$R" '"update_available":true' "v9.9.10 比 v3.0 新，有更新"
 R=$(curl -s --max-time 60 -X POST $UI/api/app-update -H 'Content-Type: application/json' -d '{"action":"download"}')
 chk "$R" '"ok":false' "坏包下载应失败"
 echo "$R" | grep -q "哈希"; ok $? "坏包失败提示里提到哈希"
@@ -103,7 +103,7 @@ echo "$R" | grep -q "哈希"; ok $? "坏包失败提示里提到哈希"
 rm -rf /tmp/mctest-home3/.config/jcclash/update
 echo "v9.9.11 wrongversion" > /tmp/mock-app-release-scenario.txt
 R=$(curl -s --max-time 10 $UI/api/app-update)
-chk "$R" '"update_available":true' "v9.9.11 比 v2.9.0 新，有更新"
+chk "$R" '"update_available":true' "v9.9.11 比 v3.0 新，有更新"
 R=$(curl -s --max-time 60 -X POST $UI/api/app-update -H 'Content-Type: application/json' -d '{"action":"download"}')
 chk "$R" '"ok":false' "版本号对不上的包下载应失败"
 echo "$R" | grep -q "版本号"; ok $? "版本号对不上的失败提示里提到版本号"
@@ -116,7 +116,7 @@ echo "$R" | grep -q "v9.9.8"; ok $? "失败提示里写明安装包里的旧版�
 rm -rf /tmp/mctest-home3/.config/jcclash/update
 echo "v9.9.12 badsha" > /tmp/mock-app-release-scenario.txt
 R=$(curl -s --max-time 10 $UI/api/app-update)
-chk "$R" '"update_available":true' "v9.9.12 比 v2.9.0 新，有更新"
+chk "$R" '"update_available":true' "v9.9.12 比 v3.0 新，有更新"
 R=$(curl -s --max-time 60 -X POST $UI/api/app-update -H 'Content-Type: application/json' -d '{"action":"download"}')
 chk "$R" '"ok":false' ".sha256 解析失败时下载应失败"
 echo "$R" | grep -q "已试过全部下载源"; ok $? ".sha256 解析失败不再直接取消，而是试过全部源才取消"

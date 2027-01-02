@@ -152,6 +152,10 @@ class MiniVpnService : VpnService() {
     /** v2.3.4：MCP 服务（默认关闭，只监听本机）。 */
     private var mcpServer: McpServer? = null
 
+    /** v3.0：MitM 代理启动失败的最后一条错误（只记、不影响 VPN 运行）。 */
+    @Volatile
+    private var mitmLastError: String? = null
+
     /** 停 TUN 只做一次的 guard：onDestroy 与过期启动线程的收尾可能同时调 stopTun。 */
     private val tunStopGuard = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -286,6 +290,11 @@ class MiniVpnService : VpnService() {
         lifecycle.requestStop()
         running = false
         stopSpeedThread()
+        // v3.0：MitM 代理随 VPN 一起停，不留后台拦截。
+        try {
+            MitmRuntime.get()?.stopProxyIfRunning()
+        } catch (_: Exception) {
+        }
         // 心跳与待执行的自重启一起停：停了就是停了，别再自己拉起来。
         stopHeartbeat()
         pendingSelfRestart?.let { mainHandler.removeCallbacks(it) }
@@ -602,6 +611,17 @@ class MiniVpnService : VpnService() {
             }
             running = true
             lastError = null
+            // v3.0：MitM 代理——VPN/核心起来后才启动（条件满足时），
+            // 失败只记错误、不让 VPN 启动失败。
+            try {
+                val mitm = MitmRuntime.init(java.io.File(filesDir, "mitm"))
+                val mitmErr = mitm.startProxyIfNeeded()
+                if (mitmErr != null) {
+                    mitmLastError = mitmErr
+                }
+            } catch (e: Exception) {
+                mitmLastError = e.message ?: e.toString()
+            }
             // 自研核初始化失败已回落 mihomo 时，通知栏里写清楚，
             // 免得用户以为自研核在跑（真机首测闪退 2026-12-31 的教训：
             // 回落必须可见，不然用户还以为是自研核在跑）。
@@ -648,6 +668,11 @@ class MiniVpnService : VpnService() {
         pendingSelfRestart = null
         unregisterNetworkCallback()
         stopMcp()
+        // v3.0：MitM 代理随服务销毁一起停。
+        try {
+            MitmRuntime.get()?.stopProxyIfRunning()
+        } catch (_: Exception) {
+        }
         worker?.interrupt()
         stopTunBounded()
         CoreFactory.stopActiveEngine()

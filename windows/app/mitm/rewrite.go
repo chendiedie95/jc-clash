@@ -138,7 +138,7 @@ type RequestOutcome struct {
 	Action   string
 	Response *HTTPResponse // reject / maplocal 时非空
 	NewURL   string        // 透明重写后的 URL（forward 时若被改写则非空）
-	Header   http.Header  // 应用请求头重写后的头
+	Header   http.Header   // 应用请求头重写后的头
 }
 
 // Engine 是重写引擎：对已启用模块按顺序应用规则。
@@ -187,6 +187,81 @@ func rejectResponse(kind string) *HTTPResponse {
 	default:
 		return &HTTPResponse{Status: 404, Header: http.Header{}, Body: []byte{}}
 	}
+}
+
+// MatchRules 只做规则匹配、不改动任何内容：返回命中 req 的规则标签
+// （v3.0 “只看不改”：Flows 页用它标出命中规则的请求，真正的改写与
+// 断点不在本版做）。语义与 ProcessRequest/ProcessResponse 的匹配
+// 顺序一致：URL 重写与 map-local 只取首条命中，Header/Body 全部列出。
+// respContentType 为空时不匹配 Body 规则（不知道响应类型）。
+func (e *Engine) MatchRules(req *HTTPRequest, respContentType string) []string {
+	var out []string
+	mods := e.Manager.EnabledModules()
+
+	// 1. URL 重写：首条命中即停。
+outerURL:
+	for _, mod := range mods {
+		for _, r := range mod.URLRewrites {
+			if !r.Pattern.MatchString(req.URL) {
+				continue
+			}
+			out = append(out, mod.Name+" · URL重写 "+r.RawPattern+" → "+r.Kind)
+			break outerURL
+		}
+	}
+	// 2. 请求头重写：全部列出。
+	for _, mod := range mods {
+		for _, hr := range mod.HeaderRws {
+			if hr.Direction != "http-request" {
+				continue
+			}
+			if !hr.Pattern.MatchString(req.URL) {
+				continue
+			}
+			out = append(out, mod.Name+" · 请求头重写 "+hr.RawPattern+" ("+hr.Op+")")
+		}
+	}
+	// 3. map-local：首条命中即停。
+outerMap:
+	for _, mod := range mods {
+		for _, ml := range mod.MapLocals {
+			if !ml.Pattern.MatchString(req.URL) {
+				continue
+			}
+			out = append(out, mod.Name+" · 本地映射 "+ml.RawPattern)
+			break outerMap
+		}
+	}
+	// 4. 响应头重写：全部列出。
+	for _, mod := range mods {
+		for _, hr := range mod.HeaderRws {
+			if hr.Direction != "http-response" {
+				continue
+			}
+			if !hr.Pattern.MatchString(req.URL) {
+				continue
+			}
+			out = append(out, mod.Name+" · 响应头重写 "+hr.RawPattern+" ("+hr.Op+")")
+		}
+	}
+	// 5. Body 重写：只在文本类响应上匹配。
+	if respContentType != "" && isTextContent(respContentType) {
+		for _, mod := range mods {
+			for _, br := range mod.BodyRws {
+				if br.Direction != "http-response" {
+					continue
+				}
+				if !br.Pattern.MatchString(req.URL) {
+					continue
+				}
+				out = append(out, mod.Name+" · Body重写 "+br.RawPattern+" ("+br.Op+")")
+			}
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out
 }
 
 // ProcessRequest 对请求应用 URL 重写、请求头重写、map-local。

@@ -12,6 +12,11 @@ export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
 SNAKEYAML="libs/snakeyaml-2.3.jar"
 KOTLIN_STDLIB="libs/kotlin-stdlib-2.2.0.jar"
 ZXING="libs/zxing-core-3.5.3.jar"
+# v3.0：MitM（MitmCa）需要 BouncyCastle。
+BCPROV="libs/bcprov-jdk18on-1.78.1.jar"
+BCPKIX="libs/bcpkix-jdk18on-1.78.1.jar"
+BCUTIL="libs/bcutil-jdk18on-1.78.1.jar"
+BCJARS="$BCPROV:$BCPKIX:$BCUTIL"
 KOTLINC="$PWD/tools/kotlinc/bin/kotlinc"
 
 # 纯源码（不依赖 Android API）：.kt 优先（已迁移），否则 .java
@@ -103,6 +108,12 @@ PURE_BASES="
   app/src/com/jcclash/GeoUpdate
   app/src/com/jcclash/LinkConvert
   app/src/com/jcclash/MiniJson
+  app/src/com/jcclash/MitmCa
+  app/src/com/jcclash/MitmModule
+  app/src/com/jcclash/MitmRewrite
+  app/src/com/jcclash/MitmFlow
+  app/src/com/jcclash/MitmProxyServer
+  app/src/com/jcclash/MitmController
   app/src/com/jcclash/DelayQueue
   app/src/com/jcclash/MemoryWatchdog
   app/src/com/jcclash/core/CoreApi
@@ -172,6 +183,11 @@ PURE_BASES="
   test/NodeExitProbeTest
   test/NodePoolTest
   test/ConfigPipelineTest
+  test/MitmFlowTest
+  test/MitmControllerTest
+  test/MitmProxyTest
+  test/MitmConfigTest
+  test/MitmMatchRulesTest
   test/GenTestConfig
 "
 KT_SOURCES=()
@@ -201,7 +217,7 @@ fi
 if [ "${#KT_SOURCES[@]}" -gt 0 ]; then
   echo "== kotlinc =="
   "$KOTLINC" -jvm-target 1.8 -nowarn \
-    -cp "$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$AAR_CLASSES:$JC_CORE_CLASSES:$ANDROID_JAR" \
+    -cp "$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$BCJARS:$AAR_CLASSES:$JC_CORE_CLASSES:$ANDROID_JAR" \
     -d test/out \
     "${KT_SOURCES[@]}" "${JAVA_SOURCES[@]}"
 fi
@@ -325,6 +341,21 @@ java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.NodePoolTest
 echo "== run ConfigPipelineTest =="
 # v2.8.0：轻量配置管道（规则前后插/raw-yaml 合并/开关/顺序）。
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.ConfigPipelineTest
+echo "== run MitmFlowTest =="
+# v3.0：MitM Flows 记录（环形缓冲、去查询串、类型判定）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.MitmFlowTest
+echo "== run MitmControllerTest =="
+# v3.0：MitM 控制器状态机、CA 管理、模块持久化、局域网分享。
+java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$BCJARS" com.jcclash.MitmControllerTest
+echo "== run MitmProxyTest =="
+# v3.0：MitM 本地代理回环端到端（明文/HTTPS 拦截/透传/规则标记/SSE/WebSocket）。
+java -Djava.net.preferIPv4Stack=true -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$BCJARS" com.jcclash.MitmProxyTest
+echo "== run MitmConfigTest =="
+# v3.0：ConfigGen 的 MitM 接线（出站、规则顺序、防环路、模式限制）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.MitmConfigTest
+echo "== run MitmMatchRulesTest =="
+# v3.0：MitmEngine.matchRules（只标记、不改动）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.MitmMatchRulesTest
 echo "== run JcCoreComboTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$JC_CORE_CLASSES:$ANDROID_JAR" com.jcclash.JcCoreComboTest
 echo "JVM TESTS OK"

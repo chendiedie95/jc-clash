@@ -270,6 +270,16 @@ class MainActivity : Activity() {
         appliedSkinId = prefs.getString("skin", "blue") ?: "blue"
         appliedGlass = prefs.getString(GlassKit.PREF_GLASS, "light") ?: "light"
         connectedSinceMs = prefs.getLong("connected_since_ms", 0L)
+        // v3.0：MitM 运行时单例（Activity 与 MiniVpnService 共用），
+        // 开关与“已安装确认”从 mitm_prefs 恢复（默认关）。
+        run {
+            val mitmPrefs = getSharedPreferences(MitmController.PREFS_NAME, MODE_PRIVATE)
+            val mitm = MitmRuntime.init(java.io.File(filesDir, "mitm"))
+            mitm.restore(
+                mitmPrefs.getBoolean(MitmController.PREF_ENABLED, false),
+                mitmPrefs.getBoolean(MitmController.PREF_INSTALLED, false)
+            )
+        }
         // 防后门：联网记录写到本机 files 目录（订阅/出口/诊断共用）
         SubFetcher.setLogDir(filesDir)
         // 订阅直连绕开 VPN：订阅拉取的 socket 经 VpnService.protect
@@ -1983,8 +1993,10 @@ class MainActivity : Activity() {
         return DelayTester.testTcpDelay(sp.first, sp.second)
     }
 
-    /** 生成当前配置（v2.3.4 追加：网站规则 + 自建规则 + 链式代理 + 当前节点 DNS；v2.5.0 追加规则集订阅；v2.6.0 追加健康检查容差/lazy 与 IPv6 策略；v2.9.0 追加拼装分组）。 */
+    /** 生成当前配置（v2.3.4 追加：网站规则 + 自建规则 + 链式代理 + 当前节点 DNS；v2.5.0 追加规则集订阅；v2.6.0 追加健康检查容差/lazy 与 IPv6 策略；v2.9.0 追加拼装分组；v3.0 追加 MitM 接线）。 */
     private fun buildConfigWithAll(): String {
+        val mitm = MitmRuntime.get()
+        val mitmOn = mitm != null && mitm.isEnabled() && mitm.isInstalledConfirmed()
         return ConfigGen.buildConfigWithGroups(
             proxies, mode, ensureGeoData(), adBlock, perAppRules(),
             loadCustomGroups(), loadCustomDns(),
@@ -1993,7 +2005,9 @@ class MainActivity : Activity() {
             prefs.getInt("health_tolerance", 50),
             prefs.getBoolean("health_lazy", true),
             prefs.getInt("ipv6_mode", 0),
-            loadComposedGroups()
+            loadComposedGroups(),
+            mitmOn,
+            if (mitmOn) mitm.mitmHostnames() else emptyList()
         )
     }
 

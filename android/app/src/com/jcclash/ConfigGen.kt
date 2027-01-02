@@ -47,6 +47,12 @@ class ConfigGen private constructor() {
         const val AUTO_GROUP_NAME = "自动选择"
         const val MIXED_PORT = 7890
 
+        /** v3.0：MitM 本地代理端口（进程内 MitmProxyServer 监听，与 Windows 端一致）。 */
+        const val MITM_PROXY_PORT = 18089
+
+        /** v3.0：MitM 出站名（mihomo 配置里的 http 出站，把 MITM 域名流量引到本地代理）。 */
+        const val MITM_OUTBOUND = "JCGo-MITM"
+
         /** 核心外部控制端口（本机回环，供界面测延迟用）。 */
         const val CONTROLLER_PORT = 9090
 
@@ -200,13 +206,16 @@ class ConfigGen private constructor() {
             healthTolerance: Int = 50,
             healthLazy: Boolean = true,
             ipv6Mode: Int = 0,
-            composedGroups: List<Map<String, Any?>> = emptyList()
+            composedGroups: List<Map<String, Any?>> = emptyList(),
+            mitmEnabled: Boolean = false,
+            mitmHostnames: List<String> = emptyList()
         ): String {
             return buildConfigFull(
                 proxies, mode, geoReady, adBlock, perAppRules, extraGroups, dnsSetting,
                 siteRules, extraRules, chainOverrides, activeDns,
                 ruleProviders, ruleSetRules,
-                healthTolerance, healthLazy, ipv6Mode, composedGroups
+                healthTolerance, healthLazy, ipv6Mode, composedGroups,
+                mitmEnabled, mitmHostnames
             )
         }
 
@@ -264,6 +273,12 @@ class ConfigGen private constructor() {
          * 条目（NodePool.ComposedGroup.toGroupMap 出来的，成员已是
          * 当前节点名、不在的已丢掉）；为空时行为与旧版一致。
          */
+        /** v3.0：MitM 接线——mitmEnabled 为真且有域名时，配置里加一个
+         * JCGo-MITM 出站（http 类型，指到本地 127.0.0.1:18089 代理），
+         * rule 模式下再把 MITM 域名规则插到 rules 里。global / direct
+         * 模式下核心忽略 rules，出站建了也不会被命中（Flows 页与
+         * MitM 页会如实提示这条局限）。
+         */
         @JvmStatic
         fun buildConfigFull(
             proxies: List<Map<String, Any?>>,
@@ -282,13 +297,22 @@ class ConfigGen private constructor() {
             healthTolerance: Int = 50,
             healthLazy: Boolean = true,
             ipv6Mode: Int = 0,
-            composedGroups: List<Map<String, Any?>> = emptyList()
+            composedGroups: List<Map<String, Any?>> = emptyList(),
+            mitmEnabled: Boolean = false,
+            mitmHostnames: List<String> = emptyList()
         ): String {
             val effectiveMode = if (mode == MODE_RULE || mode == MODE_GLOBAL || mode == MODE_DIRECT) {
                 mode
             } else {
                 MODE_RULE
             }
+            // v3.0 兜底：没显式传 MitM 参数的调用方（如 MoreActivity 的
+            // applyRuleChange）也按运行时单例的当前状态接线，免得 MitM
+            // 开着时改一条规则就把接线丢了；显式传了参数的以参数为准。
+            val runtimeMitm = MitmRuntime.get()
+            val runtimeMitmOn = runtimeMitm != null && runtimeMitm.isEnabled() && runtimeMitm.isInstalledConfirmed()
+            val effMitmEnabled = mitmEnabled || runtimeMitmOn
+            val effMitmHostnames = if (mitmHostnames.isNotEmpty()) mitmHostnames else (runtimeMitm?.mitmHostnames() ?: emptyList())
             val names = SubParser.names(proxies)
 
             val cfg = LinkedHashMap<String, Any?>()
@@ -357,6 +381,17 @@ class ConfigGen private constructor() {
                 copy["state-dir"] = if (tsCount == 1) "tailscale" else "tailscale-$tsCount"
                 tsProxies.add(copy)
             }
+            // v3.0：MitM 出站（只在开启且有域名时加；不进 url-test 组
+            // 成员、不参与节点选择，只做本地代理入口）。
+            val mitmActive = effMitmEnabled && effMitmHostnames.any { it.isNotBlank() }
+            if (mitmActive) {
+                val mitmOutbound = LinkedHashMap<String, Any?>()
+                mitmOutbound["name"] = MITM_OUTBOUND
+                mitmOutbound["type"] = "http"
+                mitmOutbound["server"] = "127.0.0.1"
+                mitmOutbound["port"] = MITM_PROXY_PORT
+                tsProxies.add(mitmOutbound)
+            }
             cfg["proxies"] = ArrayList(tsProxies)
 
             // 自动选择：url-test 组，每 5 分钟测一次，容差与 lazy 走设置项
@@ -413,12 +448,30 @@ class ConfigGen private constructor() {
             // v2.3.4 追加：自建规则（连接记录建的、游戏直连）优先级最高，
             // 其次是按网站选节点的规则，再是分应用规则。
             // v2.5.0：规则集订阅（RULE-SET）排在自建规则之后、网站规则之前。
+            // v3.0：MitM 域名规则排在自建规则之后、规则集之前；环路防线
+            // （SRC-IP 127.0.0.1/32 → PROXY）永远放最前面——MitM 代理
+            // 自己的上行 SOCKS5 拨号来自 127.0.0.1，必须直接进 PROXY 组，
+            // 不能再被 MITM 域名规则送回 MitM 出站形成环路。
             val rules = ArrayList<String>()
             if (effectiveMode == MODE_RULE) {
+                if (mitmActive) {
+                    rules.add("SRC-IP-CIDR,127.0.0.1/32,$GROUP_NAME,no-resolve")
+                }
                 rules.addAll(extraRules)
+                if (mitmActive) {
+                    // 具体域名规则放这里（自建规则之后、规则集之前）。
+                    rules.addAll(mitmSpecificRulesFor(effMitmHostnames))
+                }
                 rules.addAll(ruleSetRules)
                 rules.addAll(SmartGroups.siteRulesToConfig(siteRules))
                 rules.addAll(perAppRules)
+                if (mitmActive) {
+                    // 通配 `*` 的 MATCH 单独放这里（规则集/网站/分应用
+                    // 规则之后、懒人规则之前）：具体规则先匹配，剩余
+                    // 流量才进 MITM；放 MITM 块里会把规则集的去广告
+                    // 等规则全吞掉（v3.0 修正，见 MitmConfigTest.testWildcardLast）。
+                    mitmWildcardRule(effMitmHostnames)?.let { rules.add(it) }
+                }
             }
             rules.addAll(RoutingRules.rulesFor(effectiveMode, geoReady, adBlock))
             cfg["rules"] = ArrayList(rules)
@@ -441,6 +494,42 @@ class ConfigGen private constructor() {
             opts.setAllowUnicode(true)
             return Yaml(opts).dump(cfg)
         }
+
+        /**
+         * v3.0：把 MITM 域名表转成 mihomo 规则行。
+         * - `*.example.com` / `example.com` → DOMAIN-SUFFIX,example.com,JCGo-MITM
+         * - 纯 IPv4 → IP-CIDR,<ip>/32,JCGo-MITM
+         * - `*` → MATCH,JCGo-MITM（放全部 MITM 规则的最后；拼装时不
+         *   直接用这个函数——通配 MATCH 要挪到规则集/网站/分应用规
+         *   则之后，见 buildConfigFull 里的 mitmWildcardRule 调用）。
+         */
+        @JvmStatic
+        fun mitmRulesFor(hostnames: List<String>): List<String> {
+            val out = ArrayList(mitmSpecificRulesFor(hostnames))
+            mitmWildcardRule(hostnames)?.let { out.add(it) }
+            return out
+        }
+
+        /** v3.0：MITM 具体域名规则（不含通配 MATCH），拼装时放规则集之前。 */
+        @JvmStatic
+        fun mitmSpecificRulesFor(hostnames: List<String>): List<String> {
+            val out = ArrayList<String>()
+            for (raw in hostnames) {
+                val host = raw.trim()
+                if (host.isEmpty() || host == "*") continue
+                when {
+                    host.startsWith("*.") -> out.add("DOMAIN-SUFFIX,${host.substring(2)},$MITM_OUTBOUND")
+                    host.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) -> out.add("IP-CIDR,$host/32,$MITM_OUTBOUND")
+                    else -> out.add("DOMAIN-SUFFIX,$host,$MITM_OUTBOUND")
+                }
+            }
+            return out
+        }
+
+        /** v3.0：通配 `*` 时的兜底规则 MATCH,JCGo-MITM；没有 `*` 返回 null。 */
+        @JvmStatic
+        fun mitmWildcardRule(hostnames: List<String>): String? =
+            if (hostnames.any { it.trim() == "*" }) "MATCH,$MITM_OUTBOUND" else null
 
         /**
          * quickSetup / setupConfig 用的 selected-map JSON：

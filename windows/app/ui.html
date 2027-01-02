@@ -544,6 +544,7 @@
     <div class="row" style="margin-bottom:8px">
       <div style="font-weight:bold">节点列表 <span class="muted">（点一下切换）</span></div>
       <button class="btn gray small" id="delayBtn">测速</button>
+      <button class="btn gray small" id="exitBtn" onclick="probeNodeExitBatch(this)">测出口</button>
     </div>
     <div class="row" style="margin-bottom:10px; gap:8px">
       <select id="regionFilter" style="flex:1"><option value="">全部地区</option></select>
@@ -1265,7 +1266,36 @@
     <div class="card set-card">
       <h2>MCP 服务 / AI 智能体接口</h2>
       <div class="kv"><span>开启（默认关闭，只监听本机 127.0.0.1）</span><label class="switch"><input type="checkbox" id="mcpChk"><span class="slider"></span></label></div>
-      <div class="muted" style="margin-top:6px">开了之后噜噜可通过本机接口查节点状态、切节点、跑诊断、看连接记录；只读本机自己的数据，不对外暴露。接口：/api/mcp/status、/proxies、/select、/diag、/connections。</div>
+      <div class="kv"><span>Token 鉴权（默认关闭）</span><label class="switch"><input type="checkbox" id="mcpTokenChk"><span class="slider"></span></label></div>
+      <div class="row" style="gap:8px; margin-top:6px">
+        <input type="text" id="mcpTokenInput" readonly placeholder="Token（开启鉴权后自动生成）" style="flex:1">
+        <button class="btn gray small" id="mcpTokenRegenBtn">重新生成</button>
+      </div>
+      <div class="muted" style="margin-top:6px">开了之后噜噜可通过本机接口查节点状态、切节点、跑诊断、看连接记录；只读本机自己的数据，不对外暴露。18 个工具：状态、节点、诊断、连接、规则、日志、测速、解释规则、流量、订阅、故障转移事件、审计（只读）+ 切节点、加规则、关连接、换模式、切订阅、撤销故障转移（写操作，要二次确认）。开了 Token 鉴权后，客户端要在请求头带 Authorization: Bearer &lt;Token&gt; 或加 ?token= 参数；Token 只在本机显示，别外发。</div>
+    </div>
+  </div>
+  <div class="set-group">
+    <div class="set-title">🧩 配置管道</div>
+    <div class="card set-card">
+      <h2>配置管道（有序步骤）</h2>
+      <div class="muted">全局覆写与单订阅覆写各一套：prepend-rules（插规则头部）、append-rules（追加规则末尾）、raw-yaml（合并进配置）。每步独立开关，订阅刷新后保留；应用后仍走配置守卫（校验 → 应用 → 健康检查 → 失败回滚）。</div>
+      <div id="pipelineList" style="margin-top:8px"></div>
+      <div class="row" style="gap:8px; margin-top:8px">
+        <select id="pipelineKind" style="flex:1">
+          <option value="prepend-rules">prepend-rules</option>
+          <option value="append-rules">append-rules</option>
+          <option value="raw-yaml">raw-yaml</option>
+        </select>
+        <select id="pipelineLevel" style="flex:1">
+          <option value="global">全局</option>
+          <option value="sub">当前订阅</option>
+        </select>
+      </div>
+      <textarea id="pipelineContent" rows="3" style="width:100%; margin-top:8px" placeholder="规则行（每行一条）或 YAML"></textarea>
+      <div class="row" style="gap:8px; margin-top:8px">
+        <button class="btn small" id="pipelineAddBtn">添加步骤</button>
+        <button class="btn gray small" id="pipelineRefreshBtn">刷新列表</button>
+      </div>
     </div>
   </div>
     </section>
@@ -1363,6 +1393,7 @@ const $ = id => document.getElementById(id);
 const AUTO_GROUP = '自动选择';
 let running = false, current = '', mode = 'rule';
 let delays = {};
+let nodeExit = {};
 let delayMethods = {};
 let delayReasons = {};
 let health = {};
@@ -1676,6 +1707,7 @@ async function refreshNodes() {
     const r = await api('/api/proxies');
     if (!r.ok) { $('nodeList').innerHTML = '<div class="empty">' + (r.error||'') + '</div>'; return; }
     allNodes = r.proxies || [];
+    nodeExit = r.node_exit || {};
     nodeTypes = r.types || {};
     // 2b 步骤 ③：自研核适用性与核心选择（置灰不适用节点用；后端默认核心值映射成界面的 'default'）
     nodeEligible = r.eligible || {};
@@ -1720,7 +1752,7 @@ function renderNodes(current) {
   // （5 秒轮询空转不再反复建 DOM；筛选项变化时签名会变，照常重建；
   // 签名里放完整 allNodes，不只放过滤后的 list，否则被滤掉的新节点
   // 进不了 fillNodeSelects 填的下拉框）
-  const nodesSig = JSON.stringify([current, filter, sortBy, showDead, coreChoice, allNodes, list.map(n => [delays[n], delayMethods[n], healthOf(n) ? healthOf(n).delay : null, nodeTypes[n], favorites.has(n), nodeEligible[n], stability[n]])]);
+  const nodesSig = JSON.stringify([current, filter, sortBy, showDead, coreChoice, allNodes, nodeExit, list.map(n => [delays[n], delayMethods[n], healthOf(n) ? healthOf(n).delay : null, nodeTypes[n], favorites.has(n), nodeEligible[n], stability[n]])]);
   if (nodesSig === lastNodesSig) return;
   lastNodesSig = nodesSig;
   box.innerHTML = '';
@@ -1779,7 +1811,8 @@ function buildNodeRow(n, current) {
     }
     nameSpan.appendChild(document.createTextNode((n === current ? '● ' : '') + (isAuto ? '自动选择（最快）' : n)));
     // 节点小字：真活检测 + 近 7 天可用率（没测过的不显示）
-    const sub = [healthSub(n), stabilitySub(n)].filter(Boolean).join(' · ');
+    // v2.8.0：逐节点出口探针（国家 · 运营商；没测过不显示）
+    const sub = [healthSub(n), stabilitySub(n), exitSub(n)].filter(Boolean).join(' · ');
     if (sub) {
       const s = document.createElement('span');
       s.className = 'node-sub';
@@ -1827,8 +1860,42 @@ function buildNodeRow(n, current) {
         renderNodes(current);
       };
       row.appendChild(fav);
+      // v2.8.0：测出口（当前节点走本机通道，其余走临时核心；结果进缓存）
+      const xb = document.createElement('button');
+      xb.className = 'fav-btn';
+      xb.textContent = '出';
+      xb.title = '测出口（国家/运营商）';
+      xb.onclick = async (ev) => {
+        ev.stopPropagation();
+        xb.disabled = true;
+        const res = await api('/api/node-exit', {action: 'probe', node: n});
+        if (!res.ok) { alert('测出口失败：' + res.error); xb.disabled = false; return; }
+        // 临时核心探针要几秒，3 秒后刷一次，8 秒后再刷一次
+        setTimeout(() => { refreshNodes(); }, 3000);
+        setTimeout(() => { refreshNodes(); xb.disabled = false; }, 8000);
+      };
+      row.appendChild(xb);
     }
     return row;
+}
+
+// v2.8.0：逐节点出口探针小字（缓存里的国家 · 运营商）。
+function exitSub(n) {
+  const e = nodeExit[n];
+  if (!e || !e.ok) return '';
+  return '出口：' + (e.country || '') + (e.org ? ' · ' + e.org : '');
+}
+
+// v2.8.0：批量测出口（只测收藏节点和当前分组，1 小时内测过的不重复测）。
+async function probeNodeExitBatch(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '测出口中…'; }
+  const r = await api('/api/node-exit', {action: 'probe-batch'});
+  if (!r.ok) { alert('测出口失败：' + r.error); if (btn) { btn.disabled = false; btn.textContent = '测出口'; } return; }
+  const n = (r.probing || []).length;
+  // 临时核心一个一个探，10 秒后开始刷结果
+  setTimeout(() => { refreshNodes(); }, 10000);
+  setTimeout(() => { refreshNodes(); if (btn) { btn.disabled = false; btn.textContent = '测出口'; } }, 20000);
+  if (!n) alert('没有要测的节点（收藏/当前分组里都没新节点，或 1 小时内刚测过）');
 }
 
 async function loadSettings() {
@@ -1895,6 +1962,10 @@ async function loadSettings() {
     if (!s.onboarded) { $('onboardDim').style.display = 'block'; $('onboardBox').style.display = 'block'; }
     // v2.3.5 追加设置回填
     $('mcpChk').checked = !!s.mcp_enabled;
+    // v2.8.0：MCP Token 鉴权回填 + 配置管道列表
+    $('mcpTokenChk').checked = !!s.mcp_token_enabled;
+    $('mcpTokenInput').value = s.mcp_token || '';
+    refreshPipeline();
     $('tsChk').checked = !!s.traffic_switch_enabled;
     $('tsMb').value = s.traffic_switch_mb || 500;
     $('ndSwitchChk').checked = !!s.node_dns_on_switch;
@@ -3775,6 +3846,64 @@ $('mcpChk').onchange = async () => {
   const r = await api('/api/settings', {mcp_enabled: $('mcpChk').checked});
   if (!r.ok) alert('保存失败：' + r.error);
 };
+
+// v2.8.0：MCP Token 鉴权开关与重新生成
+$('mcpTokenChk').onchange = async () => {
+  const r = await api('/api/settings', {mcp_token_enabled: $('mcpTokenChk').checked});
+  if (!r.ok) { alert('保存失败：' + r.error); return; }
+  loadSettings();
+};
+$('mcpTokenRegenBtn').onclick = async () => {
+  const r = await api('/api/settings', {mcp_token_regen: true});
+  if (!r.ok) { alert('生成失败：' + r.error); return; }
+  loadSettings();
+};
+
+// v2.8.0 配置管道
+function escHtml(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+async function refreshPipeline() {
+  const box = $('pipelineList');
+  if (!box) return;
+  try {
+    const r = await api('/api/pipeline', null, 'GET');
+    if (!r.ok) { box.innerHTML = '<div class="muted">拉取失败：' + escHtml(r.error || '') + '</div>'; return; }
+    const steps = r.steps || [];
+    if (!steps.length) { box.innerHTML = '<div class="muted">还没有步骤（先加一条试试）。当前订阅：' + escHtml(r.current_sub || '无') + '</div>'; return; }
+    box.innerHTML = steps.map((st, i) =>
+      '<div class="kv"><span>' + (st.enabled ? '✓ ' : '✗ ') + (i + 1) + '. [' + (st.level === 'global' ? '全局' : escHtml(st.level)) + '] ' + escHtml(st.kind) +
+      '<br><span class="muted">' + escHtml(String(st.content || '').slice(0, 60)) + '</span></span>' +
+      '<span style="white-space:nowrap"><button class="btn gray small" onclick="pipelineToggle(' + i + ')">' + (st.enabled ? '停用' : '启用') + '</button> ' +
+      '<button class="btn gray small" onclick="pipelineDelete(' + i + ')">删除</button></span></div>'
+    ).join('');
+  } catch(e) {}
+}
+async function pipelineToggle(i) {
+  const r = await api('/api/pipeline', {action: 'toggle', index: i});
+  if (!r.ok) alert('失败：' + r.error);
+  refreshPipeline();
+}
+async function pipelineDelete(i) {
+  if (!confirm('删除这一步？')) return;
+  const r = await api('/api/pipeline', {action: 'delete', index: i});
+  if (!r.ok) alert('失败：' + r.error);
+  refreshPipeline();
+}
+$('pipelineAddBtn').onclick = async () => {
+  const kind = $('pipelineKind').value;
+  let level = $('pipelineLevel').value;
+  const content = $('pipelineContent').value;
+  if (!content.trim()) { alert('内容不能为空'); return; }
+  if (level === 'sub') {
+    const r = await api('/api/pipeline', null, 'GET');
+    if (!r.ok || !r.current_sub) { alert('当前没有订阅，先导入订阅'); return; }
+    level = 'sub:' + r.current_sub;
+  }
+  const res = await api('/api/pipeline', {action: 'add', step: {kind, content, level}});
+  if (!res.ok) { alert('添加失败：' + res.error); return; }
+  $('pipelineContent').value = '';
+  refreshPipeline();
+};
+$('pipelineRefreshBtn').onclick = refreshPipeline;
 
 // 游戏提示
 async function refreshGameWatch() {

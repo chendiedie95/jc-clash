@@ -43,7 +43,7 @@ const (
 	autoGroupName   = "自动选择"
 	globalGroupName = "GLOBAL"
 	appName         = "JCGo"
-	appVersion      = "2.7.5"
+	appVersion      = "2.8.0"
 	uiPortPref      = 18080
 	mixPortPref     = 7890
 	ctlPortPref     = 9090
@@ -100,6 +100,10 @@ type AppState struct {
 	// v2.3.8：结构化规则（小火箭式）与规则集订阅
 	RuleItems []RuleItem  `json:"rule_items"`
 	RuleSets  []RuleSetSub `json:"rule_sets"`
+	// v2.8.0：轻量配置管道（有序步骤，全局 + 单订阅两级；订阅刷新后保留）
+	PipelineSteps []PipelineStep `json:"pipeline_steps"`
+	// v2.8.0：逐节点出口探针缓存（节点名 → 国家/运营商，只存掩码 IP）
+	NodeExit map[string]NodeExitInfo `json:"node_exit"`
 	KillSwitch      bool         `json:"kill_switch"`
 	// v2.1：流量提醒（配额默认 100GB、阈值默认 80%、默认开）
 	TrafficQuotaGB  int  `json:"traffic_quota_gb"`
@@ -147,6 +151,8 @@ type AppState struct {
 	// v2.3.1：断线自动切备（A1）——手动选的节点（自动切备不改它，恢复也不自动切回去）
 	ManualNode   string `json:"manual_node"`
 	FailoverFrom string `json:"failover_from"`
+	// v2.8.0：故障转移事件（最多 50 条，超限丢最旧；可撤销）
+	FailoverEvents []FailoverEvent `json:"failover_events"`
 	// v2.3.1：订阅提醒（A2）——到期提醒按“订阅+到期日”记，流量提醒按订阅记
 	SubWarnedExpire  map[string]int64 `json:"sub_warned_expire"`
 	SubWarnedTraffic map[string]bool  `json:"sub_warned_traffic"`
@@ -210,6 +216,9 @@ type AppState struct {
 	Onboarded bool `json:"onboarded"`
 	// v2.3.5 追加 32 项：
 	MCPEnabled           bool              `json:"mcp_enabled"`             // A① MCP 默认关闭、只限本机
+	// v2.8.0：MCP 静态 token 鉴权（默认关闭；开了要 Bearer 头或 ?token= 对上）
+	MCPTokenEnabled      bool              `json:"mcp_token_enabled"`
+	MCPToken             string            `json:"mcp_token"`
 	SiteNodeRules        []SiteNodeRule    `json:"site_node_rules"`         // A② 按网站选节点
 	SpeedSwitch          bool              `json:"speed_switch"`            // A② 按真实传输速度切
 	NodeNotes            map[string]string `json:"node_notes"`              // B⑫ 节点备注
@@ -1998,6 +2007,13 @@ func (a *App) writeCoreConfig(proxies []interface{}, names []string) error {
 			cfg["rule-providers"] = providers
 		}
 	}
+	// v2.8.0 配置管道：全局步骤 + 当前订阅步骤（有序），作用于最终 rules 与 cfg；
+	// 校验不过直接报错，调用方（applyConfigGuarded）走“校验 → 应用 → 健康检查 → 失败回滚”。
+	var err error
+	rules, err = a.applyPipelineToConfig(cfg, rules)
+	if err != nil {
+		return err
+	}
 	out, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
@@ -2626,6 +2642,9 @@ func apiStatus(w http.ResponseWriter, r *http.Request) {
 		"startup_ms":           app.startupMs,
 		"mem_mb":               appMemMB(),
 		"mcp_enabled":          app.state.MCPEnabled,
+		"mcp_token_enabled":    app.state.MCPTokenEnabled,
+		// v2.8.0：apiStatus 已持 app.mu，调不拿锁的版本（调 nodeExitJSON 会自锁死）。
+		"node_exit":            app.nodeExitJSONLocked(),
 		"scene_preset":         app.state.ScenePreset,
 		"proxy_mode":           app.state.ProxyMode,
 		"chain_count":          len(app.state.Chains),
@@ -2687,7 +2706,8 @@ func apiProxies(w http.ResponseWriter, r *http.Request) {
 	}
 	// 2b 步骤 ③：节点列表带适用性（自研核模式下置灰不适用节点）与原因。
 	eligible, reasons := nodeEligibility(app.proxyMaps)
-	writeJSON(w, map[string]interface{}{"ok": true, "proxies": app.orderProxies(all), "current": now, "types": proxyTypes(app.proxyMaps), "core_choice": normalizeCoreChoice(app.state.CoreChoice), "eligible": eligible, "ineligible_reason": reasons})
+	// v2.8.0：节点列表附带出口探针缓存（国家 · 运营商）。
+	writeJSON(w, map[string]interface{}{"ok": true, "proxies": app.orderProxies(all), "current": now, "types": proxyTypes(app.proxyMaps), "core_choice": normalizeCoreChoice(app.state.CoreChoice), "eligible": eligible, "ineligible_reason": reasons, "node_exit": app.nodeExitJSON()})
 }
 
 func apiSelect(w http.ResponseWriter, r *http.Request) {
@@ -2951,6 +2971,8 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 			"proxy_groups":         app.state.ProxyGroups,
 			// v2.3.5 追加设置（回显给界面）
 			"mcp_enabled":            app.state.MCPEnabled,
+			"mcp_token_enabled":      app.state.MCPTokenEnabled,
+			"mcp_token":              app.state.MCPToken,
 			"traffic_switch_enabled": app.state.TrafficSwitchEnabled,
 			"traffic_switch_mb":      app.state.TrafficSwitchMB,
 			"node_dns_on_switch":     app.state.NodeDNSOnSwitch,
@@ -3017,6 +3039,9 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 		LatencyAlertMs      *int            `json:"latency_alert_ms"`
 		// v2.3.5 追加设置
 		MCPEnabled           *bool `json:"mcp_enabled"`
+		// v2.8.0：MCP token 鉴权开关与重新生成
+		MCPTokenEnabled      *bool `json:"mcp_token_enabled"`
+		MCPTokenRegen        *bool `json:"mcp_token_regen"`
 		TrafficSwitchEnabled *bool `json:"traffic_switch_enabled"`
 		TrafficSwitchMB      *int  `json:"traffic_switch_mb"`
 		NodeDNSOnSwitch      *bool `json:"node_dns_on_switch"`
@@ -3290,6 +3315,16 @@ func apiSettings(w http.ResponseWriter, r *http.Request) {
 	// v2.3.5 追加设置写入
 	if req.MCPEnabled != nil {
 		app.state.MCPEnabled = *req.MCPEnabled
+	}
+	// v2.8.0：MCP token 鉴权开关；重新生成时换一把新 token
+	if req.MCPTokenEnabled != nil {
+		app.state.MCPTokenEnabled = *req.MCPTokenEnabled
+		if *req.MCPTokenEnabled && app.state.MCPToken == "" {
+			app.state.MCPToken = generateMCPToken()
+		}
+	}
+	if req.MCPTokenRegen != nil && *req.MCPTokenRegen {
+		app.state.MCPToken = generateMCPToken()
 	}
 	if req.TrafficSwitchEnabled != nil {
 		app.state.TrafficSwitchEnabled = *req.TrafficSwitchEnabled

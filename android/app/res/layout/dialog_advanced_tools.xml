@@ -34,6 +34,15 @@
         android:textColor="@color/ink" />
 
     <Button
+        android:id="@+id/btn_plus_pipeline"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/btn_secondary"
+        android:text="@string/section_pipeline"
+        android:textColor="@color/ink" />
+
+    <Button
         android:id="@+id/btn_plus_websync"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

@@ -8,6 +8,7 @@
     <string name="widget_closed">JCGo
 オフ</string>
     <string name="section_mcp">MCPサービス（ローカルAPI）</string>
+    <string name="section_pipeline">設定パイプライン</string>
     <string name="section_ssid_auto">SSIDによる自動切替</string>
     <string name="delay_mode_tcp">TCP測定（ノードサーバーへ直接ハンドシェイク）</string>
     <string name="section_tun_mode">TUN／プロキシ デュアルモード</string>

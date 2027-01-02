@@ -1297,24 +1297,32 @@ func apiConnections(w http.ResponseWriter, r *http.Request) {
 // DELETE /api/connections/{id} 断开一条，DELETE /api/connections 断开全部。
 // 直接调 mihomo 控制器：组合适配器（jc-core 在用时）的 front 就是 mihomo，
 // 控制器只要代理在跑就一直在；jc-core 引擎本身没有连接表，不走它。
+// closeConnection：关一条连接（id 为空关全部；v2.8.0 MCP close_connection
+// 与 REST /api/connections 共用）。代理没开返回错误。
+func (a *App) closeConnection(id string) error {
+	a.mu.Lock()
+	running := a.running
+	a.mu.Unlock()
+	if !running {
+		return fmt.Errorf("代理未开启")
+	}
+	path := "/connections"
+	if id != "" {
+		path = "/connections/" + url.PathEscape(id)
+	}
+	if _, err := a.ctlReq(http.MethodDelete, path, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
 func apiCloseConnection(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "仅支持 DELETE"})
 		return
 	}
-	app.mu.Lock()
-	running := app.running
-	app.mu.Unlock()
-	if !running {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "代理未开启"})
-		return
-	}
 	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/connections"), "/")
-	path := "/connections"
-	if id != "" {
-		path = "/connections/" + url.PathEscape(id)
-	}
-	if _, err := app.ctlReq(http.MethodDelete, path, nil); err != nil {
+	if err := app.closeConnection(id); err != nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}

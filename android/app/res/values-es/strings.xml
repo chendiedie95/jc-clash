@@ -8,6 +8,7 @@
     <string name="widget_closed">JCGo
 Apagado</string>
     <string name="section_mcp">Servicio MCP (API local)</string>
+    <string name="section_pipeline">Pipeline de configuración</string>
     <string name="section_ssid_auto">Cambio automático por SSID</string>
     <string name="delay_mode_tcp">Prueba TCP (handshake directo con el servidor del nodo)</string>
     <string name="section_tun_mode">Modo dual TUN / proxy</string>

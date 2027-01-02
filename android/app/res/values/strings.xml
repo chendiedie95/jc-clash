@@ -11,6 +11,7 @@
     <string name="delay_mode_icmp">ICMP 测速（系统 ping，没 root 可能用不了）</string>
     <string name="widget_closed">JCGo\n已关闭</string>
     <string name="section_mcp">MCP 服务（本机接口）</string>
+    <string name="section_pipeline">配置管道</string>
     <string name="section_ssid_auto">SSID 自动开关</string>
     <string name="delay_mode_tcp">TCP 测速（直连节点服务器测握手）</string>
     <string name="section_tun_mode">TUN / 代理双模式</string>

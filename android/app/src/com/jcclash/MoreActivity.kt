@@ -1144,6 +1144,9 @@ class MoreActivity : Activity() {
         view.findViewById<View>(R.id.btn_plus_subrewrite).setOnClickListener {
             dialog.dismiss(); showSubRewriteDialog()
         }
+        view.findViewById<View>(R.id.btn_plus_pipeline).setOnClickListener {
+            dialog.dismiss(); showPipelineDialog()
+        }
         view.findViewById<View>(R.id.btn_plus_websync).setOnClickListener {
             dialog.dismiss(); showWebdavDialog()
         }
@@ -1158,10 +1161,24 @@ class MoreActivity : Activity() {
         val port = McpServer.clampPort(
             prefs.getInt(McpServer.PREF_PORT, McpServer.DEFAULT_PORT)
         )
+        // v2.8.0：静态 token 鉴权（默认关闭）。开了但没 token 就生成一个。
+        val tokenEnabled = prefs.getBoolean(McpServer.PREF_TOKEN_ENABLED, false)
+        var token = prefs.getString(McpServer.PREF_TOKEN, null) ?: ""
+        if (tokenEnabled && token.isEmpty()) {
+            token = McpServer.generateToken()
+            prefs.edit().putString(McpServer.PREF_TOKEN, token).apply()
+        }
         val msg = "本机 HTTP API + MCP（JSON-RPC），只监听 127.0.0.1，" +
             "外网连不上；默认关闭。\n\n" +
             "接口：/status /nodes /diagnosis /connections /switch /mcp\n" +
-            "端口：" + port + "\n当前：" + if (enabled) "已开启（重启 App 后生效）" else "已关闭"
+            "端口：" + port + "\n当前：" + if (enabled) "已开启（重启 App 后生效）" else "已关闭" +
+            "\n\n工具：状态、节点列表、切节点、诊断、连接、\n" +
+            "规则、日志、测速、解释规则、流量、订阅、\n" +
+            "故障转移记录、审计；\n" +
+            "写操作（切节点、加规则、关连接、换模式、\n" +
+            "切订阅、撤销切备）要二次确认，都记审计。" +
+            "\n\nToken 鉴权：" + (if (tokenEnabled) "已开启" else "未开启（默认）") +
+            (if (tokenEnabled) "\nToken：$token\n配 MCP 客户端时填这个 Token，别外发。" else "")
         SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
             .setTitle("MCP 服务")
             .setMessage(msg)
@@ -1169,8 +1186,128 @@ class MoreActivity : Activity() {
                 prefs.edit().putBoolean(McpServer.PREF_ENABLED, !enabled).apply()
                 toast(if (!enabled) "MCP 已开启，重启 App 后监听本机 $port 端口" else "MCP 已关闭")
             }
+            .setNeutralButton(if (tokenEnabled) "关闭 Token 鉴权" else "开启 Token 鉴权") { _, _ ->
+                prefs.edit().putBoolean(McpServer.PREF_TOKEN_ENABLED, !tokenEnabled).apply()
+                toast(if (!tokenEnabled) "Token 鉴权已开启" else "Token 鉴权已关闭")
+            }
             .setNegativeButton("取消", null)
             )
+    }
+
+    // ---- v2.8.0：配置管道（有序步骤：prepend-rules / append-rules / raw-yaml）----
+    private fun showPipelineDialog() {
+        val steps = ConfigPipeline.fromJson(prefs.getString("config_pipeline", null))
+        val subs = SubStore.list(prefs)
+        val curIdx = SubStore.currentIndex(prefs)
+        val curName = subs.getOrNull(if (curIdx >= 0) curIdx else 0)?.name ?: ""
+        if (steps.isEmpty()) {
+            showPipelineAddDialog(steps, curName)
+            return
+        }
+        val labels = steps.mapIndexed { i, st ->
+            val lvl = if (st.level == "global") "全局" else "订阅：" + st.level.removePrefix("sub:")
+            (if (st.enabled) "✓ " else "✗ ") + "${i + 1}. [$lvl] ${st.kind}\n   " +
+                st.content.replace("\n", " / ").take(60)
+        }.toTypedArray()
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("配置管道（${steps.size} 步）")
+            .setItems(labels) { _, which ->
+                showPipelineStepDialog(steps, which, curName)
+            }
+            .setPositiveButton("添加步骤") { _, _ -> showPipelineAddDialog(steps, curName) }
+            .setNegativeButton("关闭", null)
+            )
+    }
+
+    /** 配置管道：点某一步 → 启用/停用或删除。 */
+    private fun showPipelineStepDialog(
+        steps: List<ConfigPipeline.Step>, idx: Int, curName: String
+    ) {
+        val st = steps[idx]
+        val lvl = if (st.level == "global") "全局" else st.level
+        val actions = arrayOf(if (st.enabled) "停用这步" else "启用这步", "删除这步")
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("${st.kind}（$lvl）")
+            .setMessage(st.content)
+            .setItems(actions) { _, which ->
+                val next = ArrayList(steps)
+                when (which) {
+                    0 -> st.enabled = !st.enabled
+                    1 -> next.removeAt(idx)
+                }
+                savePipelineSteps(next)
+                toast("配置管道已更新")
+                if (MiniVpnService.running) applyRuleChange()
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    /** 配置管道：新增一步（类型 + 作用范围 + 内容），校验不过不保存。 */
+    private fun showPipelineAddDialog(steps: List<ConfigPipeline.Step>, curName: String) {
+        val kinds = arrayOf("prepend-rules", "append-rules", "raw-yaml")
+        val levels = arrayOf("全局", if (curName.isEmpty()) "当前订阅" else "当前订阅：$curName")
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        val kindGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.VERTICAL
+        }
+        kinds.forEachIndexed { i, k ->
+            kindGroup.addView(android.widget.RadioButton(this).apply {
+                text = k
+                id = i
+                if (i == 0) isChecked = true
+            })
+        }
+        val levelGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.VERTICAL
+        }
+        levels.forEachIndexed { i, l ->
+            levelGroup.addView(android.widget.RadioButton(this).apply {
+                text = l
+                id = i
+                if (i == 0) isChecked = true
+            })
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "规则行（每行一条）或 YAML"
+            minLines = 4
+        }
+        layout.addView(android.widget.TextView(this).apply { text = "类型" })
+        layout.addView(kindGroup)
+        layout.addView(android.widget.TextView(this).apply { text = "作用范围" })
+        layout.addView(levelGroup)
+        layout.addView(input)
+        SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
+            .setTitle("添加管道步骤")
+            .setView(layout)
+            .setPositiveButton("保存") { _, _ ->
+                val kind = kinds[kindGroup.checkedRadioButtonId.coerceIn(0, kinds.size - 1)]
+                val level = if (levelGroup.checkedRadioButtonId == 1 && curName.isNotEmpty()) {
+                    ConfigPipeline.subLevel(curName)
+                } else {
+                    ConfigPipeline.LEVEL_GLOBAL
+                }
+                val step = ConfigPipeline.Step(kind, input.text.toString(), true, level)
+                val err = ConfigPipeline.validateStep(step)
+                if (err != null) {
+                    toast(err)
+                    return@setPositiveButton
+                }
+                val next = ArrayList(steps)
+                next.add(step)
+                savePipelineSteps(next)
+                toast("已添加一步到配置管道")
+                if (MiniVpnService.running) applyRuleChange()
+            }
+            .setNegativeButton("取消", null)
+            )
+    }
+
+    private fun savePipelineSteps(steps: List<ConfigPipeline.Step>) {
+        prefs.edit().putString("config_pipeline", ConfigPipeline.toJson(steps)).apply()
     }
 
     // ---- v2.3.4 追加：订阅分享成二维码 ----
@@ -3144,6 +3281,13 @@ class MoreActivity : Activity() {
      * 没在跑就只记下来，下次开启时生效。
      * 重启同样记用户点关的代数：用户在 800ms 内点了关就不重开。
      */
+    /** 当前订阅的名字（没有订阅返回 null；管道的单订阅级别用）。 */
+    private fun currentSubName(): String? {
+        val subs = SubStore.list(prefs)
+        val cur = SubStore.currentIndex(prefs)
+        return subs.getOrNull(if (cur >= 0) cur else 0)?.name
+    }
+
     private fun applyRuleChange() {
         if (!MiniVpnService.lifecycle.isAlive()) {
             toast("已保存，下次开启代理时生效")
@@ -3156,13 +3300,22 @@ class MoreActivity : Activity() {
                 RoutingRules.PREF_AD_BLOCK, RoutingRules.DEFAULT_AD_BLOCK
             )
             // v2.7.5 配置守卫：先校验候选配置、备份旧配置；校验不过不写盘、不重启。
-            val candidate = ConfigGen.buildConfig(
+            val built = ConfigGen.buildConfig(
                 proxies, mode, ensureGeoDataHere(mode), adBlock,
                 PerAppNodes.rulesFor(
                     PerAppNodes.parse(prefs.getString(PerAppNodes.PREF_KEY, null)),
                     SubParser.names(proxies).toSet()
                 )
             )
+            // v2.8.0 配置管道：全局步骤 → 当前订阅步骤；应用后再校验，
+            // 校验不过整份不应用（管道本身不绕过任何校验）。
+            val steps = ConfigPipeline.fromJson(prefs.getString("config_pipeline", null))
+            val candidate = try {
+                ConfigPipeline.applyForCurrentSub(built, steps, currentSubName())
+            } catch (e: Exception) {
+                toast("配置管道应用失败，未应用：" + e.message)
+                return
+            }
             val guardErr = ConfigGuard.validateYaml(candidate)
             if (guardErr != null) {
                 toast("新配置校验失败，未应用：" + guardErr)

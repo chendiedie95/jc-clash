@@ -716,6 +716,13 @@ class MiniVpnService : VpnService() {
             val port = McpServer.clampPort(
                 prefs.getInt(McpServer.PREF_PORT, McpServer.DEFAULT_PORT)
             )
+            // v2.8.0：服务进程里的 MCP 也要走同一套 token 鉴权。
+            val tokenEnabled = prefs.getBoolean(McpServer.PREF_TOKEN_ENABLED, false)
+            var token = prefs.getString(McpServer.PREF_TOKEN, null) ?: ""
+            if (tokenEnabled && token.isEmpty()) {
+                token = McpServer.generateToken()
+                prefs.edit().putString(McpServer.PREF_TOKEN, token).apply()
+            }
             val server = McpServer(port, object : McpServer.Provider {
                 override fun statusJson(): String {
                     return "{\"running\":" + running +
@@ -754,7 +761,7 @@ class MiniVpnService : VpnService() {
                     currentNode = name
                     return if (running) SeamlessSwitch.trySwitch(name) else true
                 }
-            })
+            }, tokenEnabled, token)
             if (server.start()) mcpServer = server
         } catch (ignored: Exception) {
         }

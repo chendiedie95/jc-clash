@@ -90,6 +90,8 @@ PURE_BASES="
   app/src/com/jcclash/GlobeMath
   app/src/com/jcclash/GameRulePrompt
   app/src/com/jcclash/SubRewrite
+  app/src/com/jcclash/ConfigPipeline
+  app/src/com/jcclash/NodeExitProbe
   app/src/com/jcclash/ProtocolFailover
   app/src/com/jcclash/MemStats
   app/src/com/jcclash/LanguageKit
@@ -164,6 +166,10 @@ PURE_BASES="
   test/PerfBench272Test
   test/ConfigGuardTest
   test/NetTestTest
+  test/Mcp280Test
+  test/Failover280Test
+  test/NodeExitProbeTest
+  test/ConfigPipelineTest
   test/GenTestConfig
 "
 KT_SOURCES=()
@@ -302,6 +308,18 @@ java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.ConfigGuardTest
 echo "== run NetTestTest =="
 # v2.7.5：网络测试页纯逻辑（域名规整/IP 解析/连接表匹配/钉规则）。
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.NetTestTest
+echo "== run Mcp280Test =="
+# v2.8.0：MCP 扩容 + 安全加固（18 工具/token 鉴权/脱敏/二次确认/审计）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.Mcp280Test
+echo "== run Failover280Test =="
+# v2.8.0：确认式故障转移（双目标双轮/冷却/回滚/事件记录）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.Failover280Test
+echo "== run NodeExitProbeTest =="
+# v2.8.0：逐节点出口探针（节流/缓存/当前节点实测）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.NodeExitProbeTest
+echo "== run ConfigPipelineTest =="
+# v2.8.0：轻量配置管道（规则前后插/raw-yaml 合并/开关/顺序）。
+java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING" com.jcclash.ConfigPipelineTest
 echo "== run JcCoreComboTest =="
 java -cp "test/out:$SNAKEYAML:$KOTLIN_STDLIB:$ZXING:$JC_CORE_CLASSES:$ANDROID_JAR" com.jcclash.JcCoreComboTest
 echo "JVM TESTS OK"

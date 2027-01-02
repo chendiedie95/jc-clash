@@ -6,6 +6,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -47,21 +50,49 @@ func apiMCP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "MCP 接口未开启（设置里打开后仅限本机访问）"})
 		return
 	}
+	if !mcpTokenOK(r) {
+		recordMCPAudit("auth", false, "token 未通过")
+		w.WriteHeader(http.StatusUnauthorized)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "MCP token 未通过"})
+		return
+	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/mcp")
+	// v2.8.0：读接口全部走工具分发（统一脱敏 + 审计）；写接口的 REST
+	// 路径保持直接执行（与安卓一致），二次确认只针对 JSON-RPC tools/call。
 	switch rest {
 	case "/status":
-		app.mu.Lock()
-		running := app.running
-		current := app.state.SelectedNode
-		proxies := append([]string{}, app.proxies...)
-		app.mu.Unlock()
-		writeJSON(w, map[string]interface{}{"ok": true, "running": running, "current": current, "nodes": proxies, "version": "v" + appVersion})
+		mcpWriteRead(w, "get_status", nil, "")
 	case "/proxies":
-		app.mu.Lock()
-		proxies := append([]string{}, app.proxies...)
-		current := app.state.SelectedNode
-		app.mu.Unlock()
-		writeJSON(w, map[string]interface{}{"ok": true, "current": current, "proxies": proxies})
+		mcpWriteRead(w, "list_nodes", nil, "")
+	case "/diag":
+		mcpWriteRead(w, "run_diagnosis", nil, "diag")
+	case "/connections":
+		mcpWriteRead(w, "list_connections", nil, "")
+	case "/rules":
+		mcpWriteRead(w, "list_rules", nil, "")
+	case "/logs":
+		mcpWriteRead(w, "get_logs", nil, "")
+	case "/traffic":
+		mcpWriteRead(w, "traffic_stats", nil, "")
+	case "/subscriptions":
+		mcpWriteRead(w, "list_subscriptions", nil, "")
+	case "/failover-events":
+		mcpWriteRead(w, "get_failover_events", nil, "")
+	case "/audit":
+		mcpWriteRead(w, "audit_log", nil, "")
+	case "/tools":
+		writeMCPJSON(w, map[string]interface{}{"ok": true, "tools": mcpToolNames})
+	case "/explain":
+		mcpWriteRead(w, "explain_rule", map[string]interface{}{"domain": r.URL.Query().Get("domain")}, "")
+	case "/speed":
+		var req struct {
+			Node string `json:"node"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Node == "" {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "参数错误"})
+			return
+		}
+		mcpWriteRead(w, "speed_test", map[string]interface{}{"node": req.Node}, "")
 	case "/select":
 		var req struct {
 			Node string `json:"node"`
@@ -70,12 +101,265 @@ func apiMCP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]interface{}{"ok": false, "error": "参数错误"})
 			return
 		}
-		if err := app.selectNode(req.Node); err != nil {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-			return
+		mcpWriteDirect(w, "switch_node", map[string]interface{}{"node": req.Node})
+	case "/add-rule":
+		args := mcpDecodeArgs(r)
+		mcpWriteDirect(w, "add_rule", args)
+	case "/close-connection":
+		args := mcpDecodeArgs(r)
+		mcpWriteDirect(w, "close_connection", args)
+	case "/mode":
+		args := mcpDecodeArgs(r)
+		mcpWriteDirect(w, "switch_mode", args)
+	case "/switch-subscription":
+		args := mcpDecodeArgs(r)
+		mcpWriteDirect(w, "switch_subscription", args)
+	case "/revert-failover":
+		mcpWriteDirect(w, "revert_failover", map[string]interface{}{})
+	case "/mcp":
+		apiMCPJSONRPC(w, r)
+	default:
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "未知 MCP 方法（status/proxies/select/diag/connections/rules/logs/speed/explain/traffic/subscriptions/failover-events/audit/tools/mcp）"})
+	}
+}
+
+// ================= v2.8.0 MCP 扩容 + 安全加固 =================
+//
+// 工具从 5 个扩到 18 个（与安卓一致）：
+// 读：get_status / list_nodes / run_diagnosis / list_connections / list_rules /
+//     get_logs / speed_test / explain_rule / traffic_stats / list_subscriptions /
+//     get_failover_events / audit_log
+// 写：switch_node / add_rule / close_connection / switch_mode /
+//     switch_subscription / revert_failover
+// 安全：静态 token 鉴权（默认关闭）、读接口脱敏、写操作二次确认
+// （只针对 JSON-RPC tools/call；REST 路径保持直接执行，与安卓一致）、
+// 操作审计记录（最近 100 条）。
+// MCP 只绑 127.0.0.1（本机服务监听），默认关闭；只读本机自己的数据。
+
+// mcpToolNames：18 个工具（顺序即 tools/list 的顺序）。
+var mcpToolNames = []string{
+	"get_status", "list_nodes", "switch_node", "run_diagnosis",
+	"list_connections", "list_rules", "get_logs", "speed_test",
+	"explain_rule", "traffic_stats", "list_subscriptions",
+	"get_failover_events", "audit_log",
+	"add_rule", "close_connection", "switch_mode",
+	"switch_subscription", "revert_failover",
+}
+
+var mcpWriteTools = map[string]bool{
+	"switch_node": true, "add_rule": true, "close_connection": true,
+	"switch_mode": true, "switch_subscription": true, "revert_failover": true,
+}
+
+var mcpToolDescriptions = map[string]string{
+	"get_status":          "Get proxy running state, current node and version",
+	"list_nodes":          "List all nodes from the current subscription",
+	"switch_node":         "Switch to another node (needs confirmed=true)",
+	"run_diagnosis":       "Run a quick diagnosis of the current node",
+	"list_connections":    "List current connections (local only)",
+	"list_rules":          "List custom rules and per-site node rules",
+	"get_logs":            "Get the last 50 app log lines",
+	"speed_test":          "Test one node's delay via the core",
+	"explain_rule":        "Explain which rule a domain would hit",
+	"traffic_stats":       "Today / this month traffic totals",
+	"list_subscriptions":  "List saved subscriptions (names only, no URLs)",
+	"get_failover_events": "List auto-failover switch events",
+	"audit_log":           "List recent MCP operation audit records",
+	"add_rule":            "Add a custom rule (needs confirmed=true)",
+	"close_connection":    "Close one connection by id (needs confirmed=true)",
+	"switch_mode":         "Switch routing mode rule/global/direct (needs confirmed=true)",
+	"switch_subscription": "Switch to another saved subscription (needs confirmed=true)",
+	"revert_failover":     "Undo the last auto-failover (needs confirmed=true)",
+}
+
+// mcpSensitiveKeys：读接口脱敏——这些键的值一律打成 ***，不出回环。
+var mcpSensitiveKeys = map[string]bool{
+	"password": true, "passwd": true, "uuid": true,
+	"private-key": true, "private_key": true, "secret": true,
+	"token": true, "authorization": true, "auth": true,
+	"sub_url": true, "subscription_url": true, "subscription": true,
+	"url": true,
+}
+
+// redactMCPValue：递归脱敏（map 的敏感键打 ***；slice 逐项处理）。
+func redactMCPValue(v interface{}) interface{} {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		out := make(map[string]interface{}, len(t))
+		for k, val := range t {
+			if mcpSensitiveKeys[strings.ToLower(k)] {
+				out[k] = "***"
+			} else {
+				out[k] = redactMCPValue(val)
+			}
 		}
-		writeJSON(w, map[string]interface{}{"ok": true, "current": req.Node})
-	case "/diag":
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(t))
+		for i, e := range t {
+			out[i] = redactMCPValue(e)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// writeMCPJSON：MCP 响应统一走这里——先脱敏再编码。
+func writeMCPJSON(w http.ResponseWriter, v interface{}) {
+	writeJSON(w, redactMCPValue(v))
+}
+
+// generateMCPToken：生成一个随机静态 token（32 位十六进制，本机保存）。
+func generateMCPToken() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+// mcpTokenOK：token 鉴权——没开直接放行；开了要 Bearer 头或 ?token= 对上。
+func mcpTokenOK(r *http.Request) bool {
+	app.mu.Lock()
+	enabled := app.state.MCPTokenEnabled
+	token := app.state.MCPToken
+	app.mu.Unlock()
+	if !enabled {
+		return true
+	}
+	if token == "" {
+		return false
+	}
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		return h[len("Bearer "):] == token
+	}
+	return r.URL.Query().Get("token") == token
+}
+
+// mcpAuditEvent：一条操作审计记录。
+type mcpAuditEvent struct {
+	Time   int64  `json:"t"`
+	Tool   string `json:"tool"`
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+var mcpAuditMu sync.Mutex
+var mcpAuditEvents []mcpAuditEvent
+
+// recordMCPAudit：记一条审计（环形，最近 100 条）。
+func recordMCPAudit(tool string, ok bool, detail string) {
+	mcpAuditMu.Lock()
+	defer mcpAuditMu.Unlock()
+	mcpAuditEvents = append(mcpAuditEvents, mcpAuditEvent{
+		Time: time.Now().UnixMilli(), Tool: tool, OK: ok, Detail: detail,
+	})
+	if len(mcpAuditEvents) > 100 {
+		mcpAuditEvents = mcpAuditEvents[len(mcpAuditEvents)-100:]
+	}
+}
+
+// mcpAuditList：审计记录（新到旧）。
+func mcpAuditList() []mcpAuditEvent {
+	mcpAuditMu.Lock()
+	defer mcpAuditMu.Unlock()
+	out := make([]mcpAuditEvent, 0, len(mcpAuditEvents))
+	for i := len(mcpAuditEvents) - 1; i >= 0; i-- {
+		out = append(out, mcpAuditEvents[i])
+	}
+	return out
+}
+
+// mcpArgString：从 JSON 参数里取字符串（缺了返回 ""）。
+func mcpArgString(args map[string]interface{}, key string) string {
+	if args == nil {
+		return ""
+	}
+	if v, ok := args[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
+// mcpDecodeArgs：读请求体 JSON 成 map（读失败返回空 map）。
+func mcpDecodeArgs(r *http.Request) map[string]interface{} {
+	args := map[string]interface{}{}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&args)
+	}
+	return args
+}
+
+// mcpWriteRead：REST 读接口统一出口——结果是 map 时平铺到顶层
+// （保持 v2.7.5 的 REST 形态，如 /status 的 {"ok":true,"running":...}；
+// 敏感字段先脱敏；调用记审计）。wrapKey 非空时把结果包在该键下
+// （如 /diag 沿用旧形态 {"ok":true,"diag":{...}}）。
+func mcpWriteRead(w http.ResponseWriter, tool string, args map[string]interface{}, wrapKey string) {
+	res, err := mcpReadTool(tool, args)
+	if err != nil {
+		recordMCPAudit(tool, false, err.Error())
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	recordMCPAudit(tool, true, "")
+	if wrapKey != "" {
+		writeMCPJSON(w, map[string]interface{}{"ok": true, wrapKey: res})
+		return
+	}
+	if m, ok := res.(map[string]interface{}); ok {
+		out := map[string]interface{}{"ok": true}
+		for k, v := range m {
+			out[k] = v
+		}
+		writeMCPJSON(w, out)
+		return
+	}
+	writeMCPJSON(w, map[string]interface{}{"ok": true, "result": res})
+}
+
+// mcpWriteDirect：REST 写接口统一出口——直接执行（不走二次确认，
+// 与安卓 REST /switch 一致；二次确认只针对 JSON-RPC tools/call）。
+// 结果是 map 时同样平铺（如 /select 沿用旧形态 {"ok":true,"current":...}）。
+func mcpWriteDirect(w http.ResponseWriter, tool string, args map[string]interface{}) {
+	res, err := mcpWriteTool(tool, args)
+	if err != nil {
+		recordMCPAudit(tool, false, err.Error())
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	recordMCPAudit(tool, true, "")
+	if m, ok := res.(map[string]interface{}); ok {
+		out := map[string]interface{}{"ok": true}
+		for k, v := range m {
+			out[k] = v
+		}
+		writeMCPJSON(w, out)
+		return
+	}
+	writeMCPJSON(w, map[string]interface{}{"ok": true, "result": res})
+}
+
+// mcpReadTool：只读工具实现（返回结果；出错返回 error）。
+func mcpReadTool(name string, args map[string]interface{}) (interface{}, error) {
+	switch name {
+	case "get_status":
+		app.mu.Lock()
+		running := app.running
+		current := app.state.SelectedNode
+		proxies := append([]string{}, app.proxies...)
+		app.mu.Unlock()
+		return map[string]interface{}{
+			"running": running, "current": current,
+			"nodes": proxies, "version": "v" + appVersion,
+		}, nil
+	case "list_nodes":
+		app.mu.Lock()
+		proxies := append([]string{}, app.proxies...)
+		current := app.state.SelectedNode
+		app.mu.Unlock()
+		return map[string]interface{}{"current": current, "proxies": proxies}, nil
+	case "run_diagnosis":
 		app.mu.Lock()
 		running := app.running
 		current := app.state.SelectedNode
@@ -87,16 +371,429 @@ func apiMCP(w http.ResponseWriter, r *http.Request) {
 			item["delay_method"] = res.Method
 			item["delay_reason"] = res.Reason
 		}
-		writeJSON(w, map[string]interface{}{"ok": true, "diag": item})
-	case "/connections":
+		return item, nil
+	case "list_connections":
 		app.mu.Lock()
 		conns := append([]connEntry{}, app.connList...)
 		app.mu.Unlock()
-		writeJSON(w, map[string]interface{}{"ok": true, "connections": conns})
+		if conns == nil {
+			conns = []connEntry{}
+		}
+		return map[string]interface{}{"connections": conns}, nil
+	case "list_rules":
+		app.mu.Lock()
+		rules := append([]RuleItem{}, app.state.RuleItems...)
+		site := append([]SiteNodeRule{}, app.state.SiteNodeRules...)
+		app.mu.Unlock()
+		if rules == nil {
+			rules = []RuleItem{}
+		}
+		if site == nil {
+			site = []SiteNodeRule{}
+		}
+		return map[string]interface{}{"rules": rules, "site_rules": site}, nil
+	case "get_logs":
+		return map[string]interface{}{"lines": readAppLogLines(50)}, nil
+	case "speed_test":
+		node := mcpArgString(args, "node")
+		if node == "" {
+			return nil, fmt.Errorf("参数错误：node 不能为空")
+		}
+		app.mu.Lock()
+		running := app.running
+		app.mu.Unlock()
+		if !running {
+			return nil, fmt.Errorf("代理未开启，先启动代理再测速")
+		}
+		res := app.delayNodeCached(node, &delayBatch{}, false)
+		return map[string]interface{}{
+			"ok": res.MS >= 0, "node": node, "ms": res.MS,
+			"method": res.Method, "reason": res.Reason,
+		}, nil
+	case "explain_rule":
+		domain := strings.ToLower(strings.TrimSpace(mcpArgString(args, "domain")))
+		if domain == "" || strings.ContainsAny(domain, " /:") {
+			return nil, fmt.Errorf("域名格式不对")
+		}
+		app.mu.Lock()
+		site := append([]SiteNodeRule{}, app.state.SiteNodeRules...)
+		custom := append([]RuleItem{}, app.state.RuleItems...)
+		current := app.state.SelectedNode
+		adsBlock := !app.state.AdsBlockOff
+		mode := normalizeMode(app.state.Mode)
+		app.mu.Unlock()
+		steps := explainRulePathItems(domain, site, custom, current, adsBlock)
+		target := ""
+		for _, st := range steps {
+			if st.Hit {
+				target = st.Result
+			}
+		}
+		if target == "" {
+			switch mode {
+			case "global":
+				target = "PROXY"
+			case "direct":
+				target = "DIRECT"
+			default:
+				target = "PROXY（懒人规则：国内直连、国外走代理）"
+			}
+		}
+		return map[string]interface{}{
+			"domain": domain, "steps": steps, "target": target,
+		}, nil
+	case "traffic_stats":
+		tUp, tDown := app.todayTraffic()
+		mUp, mDown := app.monthTraffic()
+		return map[string]interface{}{
+			"today_up": tUp, "today_down": tDown,
+			"month_up": mUp, "month_down": mDown,
+			"nodes":    app.nodeTrafficToday(),
+		}, nil
+	case "list_subscriptions":
+		app.mu.Lock()
+		subs := append([]SubEntry{}, app.state.Subscriptions...)
+		curURL := app.state.SubscriptionURL
+		aggregated := app.state.Aggregated
+		app.mu.Unlock()
+		rows := []map[string]interface{}{}
+		for _, s := range subs {
+			rows = append(rows, map[string]interface{}{
+				"name":       subDisplayName(s.Name, s.URL),
+				"node_count": s.NodeCount,
+				"current":    !aggregated && s.URL == curURL,
+			})
+		}
+		return map[string]interface{}{"subscriptions": rows}, nil
+	case "get_failover_events":
+		app.mu.Lock()
+		evs := append([]FailoverEvent{}, app.state.FailoverEvents...)
+		app.mu.Unlock()
+		if evs == nil {
+			evs = []FailoverEvent{}
+		}
+		return map[string]interface{}{"events": evs}, nil
+	case "audit_log":
+		return map[string]interface{}{"events": mcpAuditList()}, nil
 	default:
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "未知 MCP 方法（status/proxies/select/diag/connections）"})
+		return nil, fmt.Errorf("未知只读工具 %s", name)
 	}
 }
+
+// readAppLogLines：读 app.log 最后 n 行（新到旧；文件不存在返回空）。
+func readAppLogLines(n int) []string {
+	data, err := os.ReadFile(filepath.Join(app.dataDir, "app.log"))
+	if err != nil {
+		return []string{}
+	}
+	lines := strings.Split(string(data), "\n")
+	var out []string
+	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
+		if lines[i] == "" {
+			continue
+		}
+		out = append(out, lines[i])
+	}
+	return out
+}
+
+// mcpWriteImpact：写工具没带 confirmed 时的影响说明（不执行）。
+func mcpWriteImpact(name string, args map[string]interface{}) string {
+	app.mu.Lock()
+	current := app.state.SelectedNode
+	mode := app.state.Mode
+	failoverFrom := app.state.FailoverFrom
+	app.mu.Unlock()
+	switch name {
+	case "switch_node":
+		return fmt.Sprintf("切到节点“%s”（当前节点：%s）", mcpArgString(args, "node"), current)
+	case "add_rule":
+		return fmt.Sprintf("加一条规则：%s,%s → %s",
+			mcpArgString(args, "type"), mcpArgString(args, "value"), mcpArgString(args, "action"))
+	case "close_connection":
+		id := mcpArgString(args, "id")
+		host := ""
+		app.mu.Lock()
+		for _, c := range app.connList {
+			if c.ID == id {
+				host = c.Host
+				break
+			}
+		}
+		app.mu.Unlock()
+		if host != "" {
+			return fmt.Sprintf("关掉连接 %s（%s）", id, host)
+		}
+		return fmt.Sprintf("关掉连接 %s", id)
+	case "switch_mode":
+		return fmt.Sprintf("把模式从 %s 换成 %s，会重写配置并重启核心", mode, mcpArgString(args, "mode"))
+	case "switch_subscription":
+		return fmt.Sprintf("切到订阅“%s”，会重新拉取并重启核心", mcpArgString(args, "name"))
+	case "revert_failover":
+		if failoverFrom == "" {
+			return "撤销上次自动切备（没有可撤销的记录）"
+		}
+		return fmt.Sprintf("撤销上次自动切备，切回原节点“%s”（当前节点：%s）", failoverFrom, current)
+	default:
+		return "执行一次写操作"
+	}
+}
+
+// mcpWriteTool：写工具实现（调用方已确认；返回结果）。
+func mcpWriteTool(name string, args map[string]interface{}) (interface{}, error) {
+	switch name {
+	case "switch_node":
+		node := mcpArgString(args, "node")
+		if node == "" {
+			return nil, fmt.Errorf("参数错误：node 不能为空")
+		}
+		known := node == autoGroupName
+		app.mu.Lock()
+		for _, n := range app.proxies {
+			if n == node {
+				known = true
+				break
+			}
+		}
+		app.mu.Unlock()
+		if !known {
+			return nil, fmt.Errorf("节点 %q 不在当前订阅里", node)
+		}
+		if err := app.selectNode(node); err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{"current": node}, nil
+	case "add_rule":
+		typ := strings.ToUpper(strings.TrimSpace(mcpArgString(args, "type")))
+		val := strings.TrimSpace(mcpArgString(args, "value"))
+		act := strings.ToUpper(strings.TrimSpace(mcpArgString(args, "action")))
+		if typ == "" || val == "" || act == "" {
+			return nil, fmt.Errorf("参数错误：type、value、action 都不能为空")
+		}
+		if !ruleTypes[typ] {
+			return nil, fmt.Errorf("规则类型 %q 不支持", typ)
+		}
+		if act != "DIRECT" && act != "PROXY" && act != "REJECT" {
+			known := false
+			app.mu.Lock()
+			for _, n := range app.proxies {
+				if n == act {
+					known = true
+					break
+				}
+			}
+			app.mu.Unlock()
+			if !known {
+				return nil, fmt.Errorf("动作 %q 不是 DIRECT/PROXY/REJECT，也不是节点名", act)
+			}
+		}
+		app.mu.Lock()
+		app.state.RuleItems = append(app.state.RuleItems, RuleItem{
+			Type: typ, Value: val, Action: act, Enabled: true,
+		})
+		app.mu.Unlock()
+		app.saveState()
+		if err := app.rewriteAndRestart(); err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{"ok": true}, nil
+	case "close_connection":
+		id := mcpArgString(args, "id")
+		if id == "" {
+			return nil, fmt.Errorf("参数错误：id 不能为空")
+		}
+		if err := app.closeConnection(id); err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{"ok": true}, nil
+	case "switch_mode":
+		mode := mcpArgString(args, "mode")
+		switch mode {
+		case "rule", "global", "direct":
+		default:
+			return nil, fmt.Errorf("模式只能是 rule、global 或 direct")
+		}
+		app.mu.Lock()
+		app.state.Mode = mode
+		app.mu.Unlock()
+		app.saveState()
+		if err := app.rewriteAndRestart(); err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{"mode": mode}, nil
+	case "switch_subscription":
+		subName := mcpArgString(args, "name")
+		if subName == "" {
+			return nil, fmt.Errorf("参数错误：name 不能为空")
+		}
+		app.mu.Lock()
+		var targetURL string
+		for _, s := range app.state.Subscriptions {
+			if subDisplayName(s.Name, s.URL) == subName || s.Name == subName {
+				targetURL = s.URL
+				break
+			}
+		}
+		app.mu.Unlock()
+		if targetURL == "" {
+			return nil, fmt.Errorf("订阅 %q 不存在", subName)
+		}
+		if err := app.switchToSubscription(targetURL); err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{"ok": true}, nil
+	case "revert_failover":
+		if !app.revertFailover() {
+			return nil, fmt.Errorf("没有可撤销的故障转移")
+		}
+		return map[string]interface{}{"ok": true}, nil
+	default:
+		return nil, fmt.Errorf("未知写工具 %s", name)
+	}
+}
+
+// apiMCPJSONRPC：JSON-RPC 入口（tools/list + tools/call），
+// 供标准 MCP 客户端连；写工具不带 confirmed 只返回影响说明，不执行。
+func apiMCPJSONRPC(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		JSONRPC string      `json:"jsonrpc"`
+		ID      interface{} `json:"id"`
+		Method  string      `json:"method"`
+		Params  struct {
+			Name      string                 `json:"name"`
+			Arguments map[string]interface{} `json:"arguments"`
+		} `json:"params"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, map[string]interface{}{
+			"jsonrpc": "2.0", "id": nil,
+			"error": map[string]interface{}{"code": -32700, "message": "请求不是合法 JSON"},
+		})
+		return
+	}
+	id := req.ID
+	if id == nil {
+		id = 0
+	}
+	switch req.Method {
+	case "tools/list":
+		tools := []map[string]interface{}{}
+		for _, name := range mcpToolNames {
+			tools = append(tools, map[string]interface{}{
+				"name":        name,
+				"description": mcpToolDescriptions[name],
+				"inputSchema": map[string]interface{}{
+					"type": "object", "properties": map[string]interface{}{},
+				},
+			})
+		}
+		writeMCPJSON(w, map[string]interface{}{
+			"jsonrpc": "2.0", "id": id,
+			"result": map[string]interface{}{"tools": tools},
+		})
+	case "tools/call":
+		name := req.Params.Name
+		args := req.Params.Arguments
+		if args == nil {
+			args = map[string]interface{}{}
+		}
+		known := false
+		for _, n := range mcpToolNames {
+			if n == name {
+				known = true
+				break
+			}
+		}
+		if !known {
+			recordMCPAudit(name, false, "未知工具")
+			writeJSON(w, map[string]interface{}{
+				"jsonrpc": "2.0", "id": id,
+				"error": map[string]interface{}{"code": -32602, "message": "未知工具 " + name},
+			})
+			return
+		}
+		if mcpWriteTools[name] {
+			confirmed, _ := args["confirmed"].(bool)
+			if !confirmed {
+				impact := mcpWriteImpact(name, args)
+				recordMCPAudit(name, false, "待二次确认，未执行")
+				text, _ := json.Marshal(map[string]interface{}{
+					"ok": false, "requires_confirmation": true,
+					"tool": name, "impact": impact,
+				})
+				writeMCPJSON(w, map[string]interface{}{
+					"jsonrpc": "2.0", "id": id,
+					"result": map[string]interface{}{
+						"content": []map[string]interface{}{
+							{"type": "text", "text": string(text)},
+						},
+						"isError": false,
+					},
+				})
+				return
+			}
+			res, err := mcpWriteTool(name, args)
+			if err != nil {
+				recordMCPAudit(name, false, err.Error())
+				// 参数错误按 JSON-RPC 规范报 -32602（与安卓一致），
+				// 其他执行失败报 -32603。
+				code := -32603
+				if strings.HasPrefix(err.Error(), "参数错误") {
+					code = -32602
+				}
+				writeJSON(w, map[string]interface{}{
+					"jsonrpc": "2.0", "id": id,
+					"error": map[string]interface{}{"code": code, "message": err.Error()},
+				})
+				return
+			}
+			recordMCPAudit(name, true, "")
+			text, _ := json.Marshal(redactMCPValue(map[string]interface{}{"ok": true, "result": res}))
+			writeMCPJSON(w, map[string]interface{}{
+				"jsonrpc": "2.0", "id": id,
+				"result": map[string]interface{}{
+					"content": []map[string]interface{}{
+						{"type": "text", "text": string(text)},
+					},
+					"isError": false,
+				},
+			})
+			return
+		}
+		res, err := mcpReadTool(name, args)
+		if err != nil {
+			recordMCPAudit(name, false, err.Error())
+			// 参数错误按 JSON-RPC 规范报 -32602（与安卓一致），
+			// 其他执行失败报 -32603。
+			code := -32603
+			if strings.HasPrefix(err.Error(), "参数错误") {
+				code = -32602
+			}
+			writeJSON(w, map[string]interface{}{
+				"jsonrpc": "2.0", "id": id,
+				"error": map[string]interface{}{"code": code, "message": err.Error()},
+			})
+			return
+		}
+		recordMCPAudit(name, true, "")
+		text, _ := json.Marshal(redactMCPValue(map[string]interface{}{"ok": true, "result": res}))
+		writeMCPJSON(w, map[string]interface{}{
+			"jsonrpc": "2.0", "id": id,
+			"result": map[string]interface{}{
+				"content": []map[string]interface{}{
+					{"type": "text", "text": string(text)},
+				},
+				"isError": false,
+			},
+		})
+	default:
+		writeJSON(w, map[string]interface{}{
+			"jsonrpc": "2.0", "id": id,
+			"error": map[string]interface{}{"code": -32601, "message": "未知方法 " + req.Method},
+		})
+	}
+}
+
 
 // ================= A② 智能策略组进阶 =================
 //
@@ -2954,6 +3651,26 @@ func registerV235Routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mcp/select", apiMCP)
 	mux.HandleFunc("/api/mcp/diag", apiMCP)
 	mux.HandleFunc("/api/mcp/connections", apiMCP)
+	// v2.8.0 MCP 扩容：读接口 + 写接口 + 工具清单 + JSON-RPC 入口
+	mux.HandleFunc("/api/mcp/rules", apiMCP)
+	mux.HandleFunc("/api/mcp/logs", apiMCP)
+	mux.HandleFunc("/api/mcp/speed", apiMCP)
+	mux.HandleFunc("/api/mcp/explain", apiMCP)
+	mux.HandleFunc("/api/mcp/traffic", apiMCP)
+	mux.HandleFunc("/api/mcp/subscriptions", apiMCP)
+	mux.HandleFunc("/api/mcp/failover-events", apiMCP)
+	mux.HandleFunc("/api/mcp/audit", apiMCP)
+	mux.HandleFunc("/api/mcp/tools", apiMCP)
+	mux.HandleFunc("/api/mcp/add-rule", apiMCP)
+	mux.HandleFunc("/api/mcp/close-connection", apiMCP)
+	mux.HandleFunc("/api/mcp/mode", apiMCP)
+	mux.HandleFunc("/api/mcp/switch-subscription", apiMCP)
+	mux.HandleFunc("/api/mcp/revert-failover", apiMCP)
+	mux.HandleFunc("/api/mcp/mcp", apiMCP)
+	// v2.8.0 配置管道
+	mux.HandleFunc("/api/pipeline", apiPipeline)
+	// v2.8.0 逐节点出口探针
+	mux.HandleFunc("/api/node-exit", apiNodeExit)
 	mux.HandleFunc("/api/site-nodes", apiSiteNodes)
 	mux.HandleFunc("/api/conn-rule", apiConnRule)
 	mux.HandleFunc("/api/qr-subscription", apiQRSubscription)

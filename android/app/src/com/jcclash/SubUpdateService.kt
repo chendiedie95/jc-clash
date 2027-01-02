@@ -121,7 +121,7 @@ class SubUpdateService : Service() {
                 // 代理在跑：重写配置并重启核心，新节点立即生效
                 // v2.7.5 配置守卫：先校验候选配置，校验不过不写盘、不重启，
                 // 旧配置继续用（订阅缓存已更新，下次手动更新/开启时再试）。
-                val candidate = ConfigGen.buildConfig(
+                val built = ConfigGen.buildConfig(
                     parsed.proxies, mode, ensureGeoData(mode), adBlock,
                     PerAppNodes.rulesFor(
                         PerAppNodes.parse(
@@ -130,6 +130,19 @@ class SubUpdateService : Service() {
                         names.toSet()
                     )
                 )
+                // v2.8.0 配置管道：订阅刷新后步骤保留并同样生效（全局 → 当前订阅）。
+                val steps = ConfigPipeline.fromJson(prefs.getString("config_pipeline", null))
+                val subIdx = SubStore.currentIndex(prefs)
+                val subList = SubStore.list(prefs)
+                val subName = if (subIdx in subList.indices) subList[subIdx].name else null
+                val candidate = try {
+                    ConfigPipeline.applyForCurrentSub(built, steps, subName)
+                } catch (e: Exception) {
+                    result = "订阅已更新，但配置管道应用失败，未应用：" +
+                        (e.message ?: e.toString()) + "（旧配置继续用）"
+                    finish(result)
+                    return
+                }
                 val guardErr = ConfigGuard.validateYaml(candidate)
                 if (guardErr != null) {
                     result = "订阅已更新，但新配置校验失败，未应用：" + guardErr +

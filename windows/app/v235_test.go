@@ -236,10 +236,11 @@ func TestLeakCheckNotRunning(t *testing.T) {
 	}
 }
 
-// B② 稳字优先：连续三轮才切备
-func TestFailoverNeedFails(t *testing.T) {
-	if failoverNeedFails != 3 {
-		t.Fatalf("failoverNeedFails 应为 3（三轮确认），实际 %d", failoverNeedFails)
+// v2.8.0：双目标双轮确认——连续两轮“双目标都失败”才切备
+// （单目标 3 次 → 双目标 2 轮；任一目标通了就算活，误切更少）
+func TestFailoverNeedRounds(t *testing.T) {
+	if failoverNeedRounds != 2 {
+		t.Fatalf("failoverNeedRounds 应为 2（双轮确认），实际 %d", failoverNeedRounds)
 	}
 }
 

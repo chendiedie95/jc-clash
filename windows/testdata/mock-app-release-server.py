@@ -62,7 +62,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        if self.path == "/releases/download/%s/JCClash.exe" % tag:
+        if self.path in ("/releases/download/%s/JCGO.exe" % tag,
+                         "/releases/download/%s/JCClash.exe" % tag):
             body = fake_exe(tag, kind)
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -70,7 +71,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/releases/download/%s/JCClash.exe.sha256" % tag:
+        if self.path in ("/releases/download/%s/JCGO.exe.sha256" % tag,
+                         "/releases/download/%s/JCClash.exe.sha256" % tag):
             if kind == "bad":
                 digest = hashlib.sha256(b"something else entirely").hexdigest()
                 body = ("%s  JCClash.exe\n" % digest).encode()

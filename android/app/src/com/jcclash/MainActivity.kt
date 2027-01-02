@@ -186,6 +186,12 @@ class MainActivity : Activity() {
 
     /** 断线自动切备：当前节点的连续失败计数 + 被切走的手动节点。 */
     private val failoverTracker = AutoFailover.Tracker()
+    /** v2.8.0：故障转移事件记录（prefs 存一份 JSON，最多 50 条）。 */
+    private var failoverLog = AutoFailover.FailoverLog()
+    /** v2.8.0：逐节点出口探针缓存（prefs 存一份 JSON）。 */
+    private var exitProbeCache = NodeExitProbe.Cache()
+    /** v2.8.0：待测出口的节点（手动点了“测出口”但不是当前节点）。 */
+    private var exitProbePending = HashSet<String>()
     private val stableFailoverTracker = StableFailover.Tracker()
     private var lastSsidCheckMs = 0L
     private var lastNetFingerprint: String? = null
@@ -496,6 +502,9 @@ class MainActivity : Activity() {
                 adapter.setSelected(pos)
                 // 记一次最近用过的节点（动态快捷方式用）
                 recordRecentNode(item.name)
+                // v2.8.0：切到新节点后探一次出口（待测队列里的也顺带探了）。
+                if (exitProbePending.remove(item.name)) saveExitProbeCache()
+                probeCurrentNodeExit(item.name, false)
                 if (MiniVpnService.running) {
                     // v2.3.4：不断流切换优先——控制器 PUT 改 PROXY 组选择，
                     // 核心不重启、已建立的连接不断；切失败再回落到重启。
@@ -515,6 +524,7 @@ class MainActivity : Activity() {
                     "测速",
                     if (isFav) "取消收藏" else "收藏",
                     "复制链接",
+                    "测出口",
                     "删除"
                 )
                 SkinApplier.showGlassDialog(this, prefs, AlertDialog.Builder(this)
@@ -524,7 +534,8 @@ class MainActivity : Activity() {
                             0 -> testSingleNode(item)
                             1 -> toggleFavoriteNode(item)
                             2 -> copyNodeLink(item)
-                            3 -> toast("删除节点暂未实现：节点来自订阅，更新后会回来")
+                            3 -> probeNodeExitManual(item.name)
+                            4 -> toast("删除节点暂未实现：节点来自订阅，更新后会回来")
                         }
                     }
                     .setNegativeButton("取消", null)
@@ -552,6 +563,15 @@ class MainActivity : Activity() {
 
         // 启动时读本地已保存的订阅（不用联网）
         loadLocalSubscription()
+        // v2.8.0：读故障转移事件与出口探针缓存（prefs 里各一份 JSON）。
+        failoverLog = AutoFailover.FailoverLog.fromJson(
+            prefs.getString("failover_events", null)
+        )
+        exitProbeCache = NodeExitProbe.Cache.fromJson(
+            prefs.getString("node_exit_cache", null)
+        )
+        exitProbePending = prefs.getStringSet("node_exit_pending", null)
+            ?.toHashSet() ?: HashSet()
         // 订阅到期 / 剩余流量提醒：启动时检查一次（各提醒一次）
         SubReminderNotifier.checkAll(this)
         // 按设置排自动更新闹钟；开了“启动时更新”且到点了就拉一次
@@ -959,6 +979,12 @@ class MainActivity : Activity() {
         }
         // 收藏置顶 + 按延迟排序（FavoriteNodes.sort；sortByDelay 关时
         // 同组内保持原顺序；“自动选择”已在 visible 里，不参与）
+        // v2.8.0：逐节点出口探针结果（缓存里的国家 · 运营商）刷到行上。
+        for (item in nodes) {
+            if (item.isAuto) continue
+            val r = exitProbeCache.get(item.name)
+            item.exitText = if (r?.ok == true) r.displayText() else null
+        }
         val fav = prefs.getStringSet("fav_nodes", null) ?: emptySet()
         val entries = nodes.map {
             FavoriteNodes.Entry(it.name, false, fav.contains(it.name), it.delayMs)
@@ -2020,12 +2046,47 @@ class MainActivity : Activity() {
             toast("生成配置失败：" + e.message)
             return null
         }
-        val err = ConfigGuard.validateYaml(candidate)
+        // v2.8.0 配置管道：全局步骤 → 当前订阅步骤；应用后再校验，
+        // 校验不过整份不应用（走守卫回滚），管道本身不绕过任何校验。
+        val pipelined = try {
+            val steps = ConfigPipeline.fromJson(prefs.getString("config_pipeline", null))
+            val subName = currentSubName()
+            ConfigPipeline.applyToYaml(
+                candidate,
+                ConfigPipeline.stepsFor(steps, ConfigPipeline.LEVEL_GLOBAL),
+                if (subName == null) emptyList()
+                else ConfigPipeline.stepsFor(steps, ConfigPipeline.subLevel(subName))
+            )
+        } catch (e: Exception) {
+            toast("配置管道应用失败，未应用：" + e.message)
+            return null
+        }
+        val err = ConfigGuard.validateYaml(pipelined)
         if (err != null) {
             toast("新配置校验失败，未应用：" + err)
             return null
         }
-        return candidate
+        return pipelined
+    }
+
+    /** 当前订阅的名字（没有订阅返回 null；管道的单订阅级别用）。 */
+    private fun currentSubName(): String? {
+        val subs = SubStore.list(prefs)
+        val cur = SubStore.currentIndex(prefs)
+        return subs.getOrNull(cur)?.name
+    }
+
+    /** v2.8.0：存故障转移事件记录。 */
+    private fun saveFailoverLog() {
+        prefs.edit().putString("failover_events", failoverLog.toJson()).apply()
+    }
+
+    /** v2.8.0：存出口探针缓存与待测队列。 */
+    private fun saveExitProbeCache() {
+        prefs.edit()
+            .putString("node_exit_cache", exitProbeCache.toJson())
+            .putStringSet("node_exit_pending", exitProbePending)
+            .apply()
     }
 
     /** v2.7.5：上次守卫重起待健康检查（见 applyRulesChange）。 */
@@ -2193,6 +2254,10 @@ class MainActivity : Activity() {
             "com.jcclash.APPLY_PINNED_RULE" -> {
                 applyRulesChange(intent.getStringExtra("note") ?: "规则已添加")
             }
+            // v2.8.0：切备通知上的“撤销切备”按钮。
+            FailoverNotifier.ACTION_REVERT_FAILOVER -> {
+                revertFailover()
+            }
         }
     }
 
@@ -2201,6 +2266,13 @@ class MainActivity : Activity() {
         stopMcp()
         if (!prefs.getBoolean(McpServer.PREF_ENABLED, false)) return
         val port = McpServer.clampPort(prefs.getInt(McpServer.PREF_PORT, McpServer.DEFAULT_PORT))
+        // v2.8.0 静态 token 鉴权：开了但还没 token 就生成一个存起来。
+        val tokenEnabled = prefs.getBoolean(McpServer.PREF_TOKEN_ENABLED, false)
+        var token = prefs.getString(McpServer.PREF_TOKEN, null) ?: ""
+        if (tokenEnabled && token.isEmpty()) {
+            token = McpServer.generateToken()
+            prefs.edit().putString(McpServer.PREF_TOKEN, token).apply()
+        }
         val server = McpServer(port, object : McpServer.Provider {
             override fun statusJson(): String {
                 return "{\"running\":" + MiniVpnService.running +
@@ -2222,7 +2294,174 @@ class MainActivity : Activity() {
             }
 
             override fun connectionsJson(): String {
-                return "[]"
+                return connectionsListJson()
+            }
+
+            override fun connectionsListJson(): String {
+                return try {
+                    val conns = com.jcclash.core.MihomoCore.connections()
+                    val sb = StringBuilder("[")
+                    for ((i, c) in conns.withIndex()) {
+                        if (i > 0) sb.append(",")
+                        sb.append("{\"id\":").append(ConfigGen.jsonQuote(c.id))
+                            .append(",\"host\":").append(ConfigGen.jsonQuote(c.host))
+                            .append(",\"rule\":").append(ConfigGen.jsonQuote(c.rule))
+                            .append(",\"node\":").append(ConfigGen.jsonQuote(c.node))
+                            .append(",\"upload\":").append(c.upload)
+                            .append(",\"download\":").append(c.download)
+                            .append("}")
+                    }
+                    sb.append("]").toString()
+                } catch (e: Exception) {
+                    "[]"
+                }
+            }
+
+            override fun rulesJson(): String {
+                val entries = loadUserRules()
+                val sb = StringBuilder("[")
+                for ((i, e) in entries.withIndex()) {
+                    if (i > 0) sb.append(",")
+                    sb.append("{\"type\":").append(ConfigGen.jsonQuote(e.type))
+                        .append(",\"value\":").append(ConfigGen.jsonQuote(e.value))
+                        .append(",\"target\":").append(ConfigGen.jsonQuote(e.target))
+                        .append(",\"enabled\":").append(e.enabled)
+                        .append("}")
+                }
+                return sb.append("]").toString()
+            }
+
+            override fun logsJson(): String {
+                return try {
+                    val logs = com.jcclash.core.CoreFactory.activeCore().logs(50, "")
+                    val sb = StringBuilder("[")
+                    for ((i, l) in logs.withIndex()) {
+                        if (i > 0) sb.append(",")
+                        sb.append("{\"t\":").append(l.atMs)
+                            .append(",\"level\":").append(ConfigGen.jsonQuote(l.level))
+                            .append(",\"message\":").append(ConfigGen.jsonQuote(l.message))
+                            .append("}")
+                    }
+                    sb.append("]").toString()
+                } catch (e: Exception) {
+                    "[]"
+                }
+            }
+
+            override fun speedTestJson(node: String): String {
+                if (!MiniVpnService.running) {
+                    return "{\"ok\":false,\"error\":\"代理未开启，先启动代理再测速\"}"
+                }
+                return try {
+                    // MCP 侧 socket 超时 5 秒，测速超时放 4 秒，别把连接拖断。
+                    val r = com.jcclash.core.MihomoCore.testDelayDetailed(node, "https://www.gstatic.com/generate_204", 4000)
+                    "{\"ok\":" + r.ok() + ",\"node\":" + ConfigGen.jsonQuote(node) +
+                        ",\"ms\":" + r.ms +
+                        ",\"method\":" + ConfigGen.jsonQuote(DelayTester.methodLabel(r.method)) +
+                        ",\"reason\":" + ConfigGen.jsonQuote(if (r.ok()) "" else DelayTester.reasonText(r.reason)) + "}"
+                } catch (e: Exception) {
+                    "{\"ok\":false,\"error\":" + ConfigGen.jsonQuote(e.message ?: "测速失败") + "}"
+                }
+            }
+
+            override fun explainRuleJson(domain: String): String {
+                val d = NetTest.normalizeDomain(domain) ?: return "{\"ok\":false,\"error\":\"域名格式不对\"}"
+                // 先看自建规则（优先级最高的那批），再看默认分流。
+                for (e in loadUserRules()) {
+                    if (!e.enabled) continue
+                    val hit = when (e.type) {
+                        "DOMAIN-SUFFIX" -> d == e.value.lowercase() || d.endsWith("." + e.value.lowercase())
+                        "DOMAIN" -> d == e.value.lowercase()
+                        "DOMAIN-KEYWORD" -> d.contains(e.value.lowercase())
+                        else -> false
+                    }
+                    if (hit) {
+                        return "{\"ok\":true,\"domain\":" + ConfigGen.jsonQuote(d) +
+                            ",\"rule\":" + ConfigGen.jsonQuote(e.type + "," + e.value) +
+                            ",\"target\":" + ConfigGen.jsonQuote(e.target) + "}"
+                    }
+                }
+                val mode = RoutingRules.normalizeMode(prefs.getString("mode", null))
+                val target = when (mode) {
+                    ConfigGen.MODE_GLOBAL -> "PROXY"
+                    ConfigGen.MODE_DIRECT -> "DIRECT"
+                    else -> "PROXY（懒人规则：国内直连、国外走代理）"
+                }
+                return "{\"ok\":true,\"domain\":" + ConfigGen.jsonQuote(d) +
+                    ",\"rule\":" + ConfigGen.jsonQuote("默认分流") +
+                    ",\"target\":" + ConfigGen.jsonQuote(target) + "}"
+            }
+
+            override fun trafficJson(): String {
+                val now = System.currentTimeMillis()
+                val today = TrafficStats.today(filesDir, now)
+                val month = TrafficStats.month(filesDir, now)
+                return "{\"today_up\":" + today[0] + ",\"today_down\":" + today[1] +
+                    ",\"month_up\":" + month[0] + ",\"month_down\":" + month[1] + "}"
+            }
+
+            override fun subscriptionsJson(): String {
+                val subs = SubStore.list(prefs)
+                val cur = SubStore.currentIndex(prefs)
+                val sb = StringBuilder("[")
+                for ((i, sub) in subs.withIndex()) {
+                    if (i > 0) sb.append(",")
+                    // 只给名字与是否当前订阅：订阅 URL 是敏感信息，不出回环。
+                    sb.append("{\"name\":").append(ConfigGen.jsonQuote(sub.name))
+                        .append(",\"current\":").append(i == cur)
+                        .append("}")
+                }
+                return sb.append("]").toString()
+            }
+
+            override fun failoverEventsJson(): String {
+                return "{\"events\":" + failoverLog.toJson() + "}"
+            }
+
+            override fun addRule(type: String, value: String, action: String): Boolean {
+                val t = type.trim().uppercase()
+                val v = value.trim()
+                val a = action.trim().uppercase()
+                if (t.isEmpty() || v.isEmpty() || a.isEmpty()) return false
+                if (t != "DOMAIN" && t != "DOMAIN-SUFFIX" && t != "DOMAIN-KEYWORD" &&
+                    t != "IP-CIDR" && t != "GEOIP"
+                ) return false
+                val entries = ArrayList(loadUserRules())
+                entries.add(UserRules.Entry(t, v, a, true, System.currentTimeMillis()))
+                saveUserRules(entries)
+                // MCP 跑在 socket 线程：界面与重启走主线程。
+                runOnUiThread { applyRulesChange("规则已添加") }
+                return true
+            }
+
+            override fun closeConnection(id: String): Boolean {
+                // 安卓核心接口没有关单条连接的调用：如实返回 false，不编成功。
+                return false
+            }
+
+            override fun switchMode(mode: String): Boolean {
+                val norm = RoutingRules.normalizeMode(mode)
+                if (norm == RoutingRules.normalizeMode(prefs.getString("mode", null))) return true
+                prefs.edit().putString("mode", norm).apply()
+                runOnUiThread { applyRulesChange("已切换到" + norm + "模式") }
+                return true
+            }
+
+            override fun switchSubscription(name: String): Boolean {
+                val subs = SubStore.list(prefs)
+                val idx = subs.indexOfFirst { it.name == name }
+                if (idx < 0) return false
+                runOnUiThread { switchSub(idx) }
+                return true
+            }
+
+            override fun revertFailover(): Boolean {
+                val original = prefs.getString("failover_original", null)
+                    ?: failoverTracker.originalNode
+                    ?: return false
+                if (original.isEmpty() || original == selectedNode) return false
+                runOnUiThread { revertFailover() }
+                return true
             }
 
             override fun switchNode(name: String): Boolean {
@@ -2231,13 +2470,15 @@ class MainActivity : Activity() {
                 ) return false
                 selectedNode = name
                 prefs.edit().putString("selected_node", name).apply()
+                recordRecentNode(name)
+                probeCurrentNodeExit(name, false)
                 return if (MiniVpnService.running) {
                     switchNodeViaCore(name)
                 } else {
                     true
                 }
             }
-        })
+        }, tokenEnabled, token)
         if (server.start()) mcpServer = server
     }
 
@@ -2257,14 +2498,47 @@ class MainActivity : Activity() {
         }
     }
 
-    /** 测速完检查当前节点：连续两次不通就自动切备。 */
+    /** 测速完检查当前节点：v2.8.0 双目标双轮确认才切备。 */
     private fun checkFailoverAfterDelayTest() {
         val sel = selectedNode ?: return
         if (sel == ConfigGen.AUTO_GROUP_NAME) return
         val item = allNodeItems.firstOrNull { it.name == sel } ?: return
         val ok = (item.delayMs ?: -1) >= 0
-        if (!failoverTracker.record(ok)) return
-        tryFailover(sel)
+        if (ok) {
+            // 常规测速通了：失败轮数清零。
+            failoverTracker.recordRound(true, true, System.currentTimeMillis())
+            return
+        }
+        // 常规测速不通：后台跑一轮双目标确认探针（Google + Cloudflare
+        // generate_204），两个都失败才记一轮失败；连续两轮失败才触发
+        // 切备（单目标抖动不误切）。探针在后台线程跑，不卡界面。
+        Thread {
+            val round = probeDualTargets(sel)
+            val trigger = failoverTracker.recordRound(
+                round.googleOk, round.cloudflareOk, System.currentTimeMillis()
+            )
+            if (trigger) runOnUiThread { tryFailover(sel) }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * v2.8.0 双目标探针：经核心分别拉 Google 与 Cloudflare 的
+     * generate_204。控制器连不上返回 null（核心的问题，不算节点挂）。
+     */
+    private fun probeDualTargets(node: String): AutoFailover.ProbeRound {
+        fun probe(url: String): Boolean? {
+            return try {
+                val r = com.jcclash.core.MihomoCore.testDelayDetailed(node, url, 8000)
+                if (r.reason == DelayTester.FailReason.CONTROLLER_UNREACHABLE) null
+                else r.ok()
+            } catch (e: Exception) {
+                null
+            }
+        }
+        return AutoFailover.ProbeRound(
+            probe(AutoFailover.PROBE_URL_GOOGLE),
+            probe(AutoFailover.PROBE_URL_CLOUDFLARE)
+        )
     }
 
     /**
@@ -2273,6 +2547,11 @@ class MainActivity : Activity() {
      * 不自动切回去（免得来回跳），用户自己再选。
      */
     private fun tryFailover(fromNode: String) {
+        // 用户中途手动换节点了就不再切（别把新选的节点切走）。
+        if (selectedNode != fromNode) {
+            failoverTracker.reset()
+            return
+        }
         val next = AutoFailover.pickNext(
             fromNode,
             allNodeItems.filter { !it.isAuto }.map {
@@ -2286,14 +2565,141 @@ class MainActivity : Activity() {
         }
         failoverTracker.noteOriginal(fromNode)
         failoverTracker.reset()
+        // v2.8.0：切备成功记一笔（启动 10 分钟冷却窗口），事件记下来可撤销。
+        failoverTracker.noteSwitch(System.currentTimeMillis())
+        failoverLog.record(
+            AutoFailover.FailoverEvent(
+                System.currentTimeMillis(), fromNode, next,
+                "双目标双轮确认失败", false, false
+            )
+        )
+        saveFailoverLog()
         selectedNode = next
         prefs.edit()
             .putString("selected_node", next)
             .putString("failover_original", fromNode)
             .apply()
-        FailoverNotifier.notify(this, fromNode, next)
+        FailoverNotifier.notifyWithRevert(this, fromNode, next)
         if (MiniVpnService.running) restartProxy()
         refreshNodeList()
+        // v2.8.0 切换后验证：10 秒后探新节点双目标，都不通就自动回滚原节点。
+        val verifyFrom = fromNode
+        val verifyTo = next
+        handler.postDelayed({ verifyFailoverSwitch(verifyFrom, verifyTo) }, 10000)
+    }
+
+    /** v2.8.0：切备后验证新节点真通，不通自动回滚到原节点。 */
+    private fun verifyFailoverSwitch(fromNode: String, toNode: String) {
+        if (selectedNode != toNode) return // 用户又手动换了，不验证
+        if (!MiniVpnService.running) return
+        Thread {
+            val round = probeDualTargets(toNode)
+            if (!AutoFailover.newNodeDead(round.googleOk, round.cloudflareOk)) return@Thread
+            runOnUiThread {
+                if (selectedNode != toNode) return@runOnUiThread
+                failoverLog.markLatestRolledBack()
+                saveFailoverLog()
+                selectedNode = fromNode
+                prefs.edit()
+                    .putString("selected_node", fromNode)
+                    .remove("failover_original")
+                    .apply()
+                failoverTracker.clearOriginal()
+                FailoverNotifier.notifyRollback(this, fromNode, toNode)
+                if (MiniVpnService.running) restartProxy()
+                refreshNodeList()
+                toast("新节点验证不通，已切回“$fromNode”")
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * v2.8.0：撤销上次故障转移（切回被切走的原节点）。
+     * 通知上的“撤销切备”按钮与 MCP revert_failover 工具都走这里。
+     */
+    private fun revertFailover(): Boolean {
+        val original = prefs.getString("failover_original", null)
+            ?: failoverTracker.originalNode
+            ?: return false
+        if (original.isEmpty() || original == selectedNode) return false
+        if (original != ConfigGen.AUTO_GROUP_NAME &&
+            !SubParser.names(proxies).contains(original)
+        ) return false
+        failoverLog.markLatestReverted()
+        saveFailoverLog()
+        failoverTracker.clearOriginal()
+        selectedNode = original
+        prefs.edit()
+            .putString("selected_node", original)
+            .remove("failover_original")
+            .apply()
+        recordRecentNode(original)
+        if (MiniVpnService.running) switchNodeSeamless(original)
+        refreshNodeList()
+        toast("已切回原节点“$original”")
+        return true
+    }
+
+    /**
+     * v2.8.0：探当前节点的出口归属（经本机混合端口查 ip-api，
+     * 见 NodeExitProbe），结果进缓存、节点列表里显示。
+     * 只在代理在跑时探；1 小时内探过直接用缓存（手动触发也一样）。
+     */
+    private fun probeCurrentNodeExit(node: String, manual: Boolean) {
+        if (!MiniVpnService.running) {
+            if (manual) toast("代理未开启，先启动代理再测出口")
+            return
+        }
+        if (node == ConfigGen.AUTO_GROUP_NAME) return
+        val now = System.currentTimeMillis()
+        val last = exitProbeCache.get(node)?.probedAtMs ?: 0L
+        if (now - last < NodeExitProbe.CACHE_TTL_MS) {
+            // 缓存期内：直接把缓存刷到列表上，不重复探。
+            nodeItemByName[node]?.let {
+                val r = exitProbeCache.get(node)
+                it.exitText = if (r?.ok == true) r.displayText() else null
+            }
+            refreshNodeList()
+            return
+        }
+        Thread {
+            val r = NodeExitProbe.probeCurrent(node, System.currentTimeMillis()) {
+                ExitInfo.fetchMulti("127.0.0.1", 7890, 8000)
+            }
+            exitProbeCache.put(r)
+            saveExitProbeCache()
+            runOnUiThread {
+                nodeItemByName[node]?.let {
+                    it.exitText = if (r.ok) r.displayText() else null
+                }
+                refreshNodeList()
+                if (manual) {
+                    toast(if (r.ok) "出口：" + r.displayText() else "出口测不到")
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * v2.8.0：手动“测出口”（节点长按菜单）。
+     * 当前节点立即重测；非当前节点没有独立出口通道，加入待测队列，
+     * 下次切过去时自动测（不编数字、不拿别的节点的出口冒充）。
+     */
+    private fun probeNodeExitManual(node: String) {
+        if (node == selectedNode) {
+            probeCurrentNodeExit(node, true)
+            return
+        }
+        val cached = exitProbeCache.get(node)
+        if (cached != null &&
+            System.currentTimeMillis() - cached.probedAtMs < NodeExitProbe.CACHE_TTL_MS
+        ) {
+            toast("出口（1 小时内测过）：" + cached.displayText())
+            return
+        }
+        exitProbePending.add(node)
+        saveExitProbeCache()
+        toast("已加入待测：切到“$node”时自动测出口")
     }
 
     /** 流量卡片点开：每个节点今天各用了多少（上行/下行分开，按用量排）。 */

@@ -8,6 +8,7 @@
     <string name="widget_closed">JCGo
 Off</string>
     <string name="section_mcp">MCP service (local API)</string>
+    <string name="section_pipeline">Config Pipeline</string>
     <string name="section_ssid_auto">Auto switch by SSID</string>
     <string name="delay_mode_tcp">TCP test (direct handshake with node server)</string>
     <string name="section_tun_mode">TUN / proxy dual mode</string>

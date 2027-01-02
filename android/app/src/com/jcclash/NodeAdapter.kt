@@ -36,6 +36,10 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         @JvmField
         var subtitle: String = ""
 
+        /** v2.8.0：出口探针结果（“美国 · AS55990 Hostinger”；没测过为 null）。 */
+        @JvmField
+        var exitText: String? = null
+
         /** 真活检测失败次数（0=两次都通）。 */
         @JvmField
         var fails: Int = 0
@@ -255,8 +259,11 @@ class NodeAdapter(private val ctx: Context) : BaseAdapter() {
         tvName.text = if (item.isAuto) item.name + "（按延迟最快）"
         else if (flag.isEmpty()) star + item.name else star + flag + " " + item.name
         // 副标题是地区（认不出来就不显示那行）；“自动选择”没有副标题
-        if (!item.isAuto && item.subtitle.isNotEmpty()) {
-            tvSub.text = item.subtitle
+        // v2.8.0：探到出口归属就显示出口（国家 · 运营商），比名字猜的地区更准。
+        val subText = if (!item.isAuto && !item.exitText.isNullOrEmpty()) item.exitText!!
+            else item.subtitle
+        if (!item.isAuto && subText.isNotEmpty()) {
+            tvSub.text = subText
             tvSub.visibility = View.VISIBLE
         } else {
             tvSub.visibility = View.GONE
